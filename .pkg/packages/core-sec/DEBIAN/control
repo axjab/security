@@ -9,7 +9,8 @@ Depends: lsusb,
  libpam-u2f,
  pamu2fcfg,
  fido2-tools,
- stty
+ stty,
+ scdaemon
 
 # Recommend ykman
  
