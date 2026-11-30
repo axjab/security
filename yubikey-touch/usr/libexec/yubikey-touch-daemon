@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Single-process-tree supervisor for desktop and terminal touch notifications.
+set -euo pipefail
+
+# User systemd services may not inherit interactive shell PATH additions.
+export PATH="$HOME/.local/bin:$HOME/go/bin:/usr/local/bin:/usr/bin:/bin:${PATH:-}"
+export GOPATH="$HOME/.go"
+# export GNUPGHOME="$HOME/.gnupg"
+
+for dependency in tty-notify; do
+    if ! command -v "$dependency" >/dev/null 2>&1; then
+        printf 'yubikey-touch: required command not found: %s\n' "$dependency" >&2
+        exit 127
+    fi
+done
+
+# The detector prints one event per line on stdout; its stderr goes to journal.
+# systemd owns and stops the entire service process group, including the detector.
+$GOPATH/bin/yubikey-touch-detector --notify --stdout |
+    while IFS= read -r event; do
+        case "$event" in
+            GPG_1|U2F_1|MAC_1)
+                # Notification failure should not stop touch detection.
+                tty-notify -l info "Touch requested: $event" ||
+                    printf 'yubikey-touch: tty-notify failed for %s\n' "$event" >&2
+                ;;
+            GPG_0|U2F_0|MAC_0)
+                # Touch request cleared; no terminal broadcast necessary.
+                ;;
+            *)
+                printf 'yubikey-touch: unrecognized event: %s\n' "$event" >&2
+                ;;
+        esac
+    done
