@@ -15,6 +15,8 @@ Mistakes here can lock the owner out of `sudo`.
 
 - Never run `make deps` (it calls `sudo apt-get`) except with `SUDO=echo`,
   which only prints the command. Same for any future target that uses sudo.
+  Inside the `make container` shell these rules are relaxed: it is
+  disposable, so sudo targets may be run there. Never on the host.
 - Never run `install.sh --apply`, `yubikey-touch/install.sh`, `sudo`, `ykman`,
   `pamu2fcfg`, or anything that writes to `/etc`, `/usr`, or a key. Tests must
   be offline and use mocks or temporary PAM config dirs.
@@ -42,6 +44,7 @@ Mistakes here can lock the owner out of `sudo`.
 | `install.sh` | – | Root installer with backups. |
 | `TESTING.md` | – | Manual hardware checklist; update when behaviour changes. |
 | `Makefile` | – | Main interface: install, uninstall, test, everything. |
+| `tools/container/` | – | Disposable Debian 13 image behind `make container`. User `tester`, password sudo (never `NOPASSWD`: it would skip PAM). |
 | `tools/doctor` | – | Read-only health check behind `make doctor`. `DOCTOR_ROOT` fakes `/` for tests. |
 | `yubikey-touch/` | `usr/` tree | Disabled by the owner; kept for possible future use. Do not delete, extend, or wire into `make`. |
 | `.pkg/packages/core-sec/` | – | Draft Debian package metadata. Deferred: leave until the end. |

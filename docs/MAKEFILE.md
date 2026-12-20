@@ -110,7 +110,20 @@ $(NAME)            # use it
 ```
 
 Variables can be overridden from the command line: `make test NAME=other`.
-We will use these later, for example for paths.
+
+`?=` sets a variable only if it is not set yet, so a value from the command
+line or the environment wins:
+
+```make
+ENGINE ?= docker   # make container ENGINE=podman  → podman
+```
+
+**Trap: built-in variables.** Make predefines some names, and `?=` does not
+replace them because they are already "set". `AS` is one: it holds the
+assembler, `as`. Our first draft used `AS ?= tester`, and the container
+started as the user `as`. That's why the variable is called `RUN_AS`. Other
+built-ins to avoid: `CC`, `CXX`, `LD`, `AR`, `RM`, `CFLAGS`. Check a name
+with `make -p | grep '^NAME '`.
 
 ## Trying it
 

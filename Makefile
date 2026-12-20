@@ -33,6 +33,17 @@ deps: ## Install missing Debian packages (uses sudo; asks before installing)
 		$(SUDO) apt-get install $$pkgs; \
 	fi
 
+# Disposable test container. ENGINE=podman also works; RUN_AS=root for a root shell.
+ENGINE ?= docker
+IMAGE  ?= security-fido-test
+RUN_AS ?= tester
+
+.PHONY: container
+container: ## Open a throwaway Debian 13 shell (RUN_AS=root for root; password: tester)
+	$(ENGINE) build -q -t $(IMAGE) tools/container
+	$(ENGINE) run --rm -it --hostname fido-test --user $(RUN_AS) \
+		-v "$(CURDIR)":/src:ro $(IMAGE)
+
 .PHONY: doctor
 doctor: ## Check this machine's FIDO sudo setup (read-only)
 	@sh tools/doctor
