@@ -4,11 +4,7 @@
 
 .PHONY: help
 help: ## Show available commands
-	@echo "Usage: make <target>"
-	@echo
-	@echo "Targets:"
-	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | \
-		awk -F ':.*## ' '{ printf "  %-10s %s\n", $$1, $$2 }'
+	@tools/help $(MAKEFILE_LIST)
 
 .PHONY: test
 test: ## Run offline tests (read-only; no sudo or key needed)

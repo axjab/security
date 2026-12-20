@@ -57,6 +57,7 @@ Mistakes here can lock the owner out of `sudo`.
 | `Makefile` | – | Main interface: install, uninstall, test, everything. |
 | `tools/container/` | – | Disposable Debian 13 image behind `make shell`. User `tester`, password sudo (never `NOPASSWD`: it would skip PAM). |
 | `tools/install`, `tools/uninstall` | – | Behind `make install` / `make uninstall`. `--root DIR` for a fake root. Install puts `fido` last; uninstall refuses while anything includes `fido`, then removes it first. Both back up to `/var/backups/security-fido/`. |
+| `tools/help` | – | Formats `make help` from the `## ` comments: fits the terminal (max 80 columns), colour only on a TTY. |
 | `tools/doctor` | – | Read-only health check behind `make doctor`. `DOCTOR_ROOT` fakes `/` for tests. |
 | `yubikey-touch/` | `usr/` tree | Disabled by the owner; kept for possible future use. Do not delete, extend, or wire into `make`. |
 | `.pkg/packages/core-sec/` | – | Draft Debian package metadata. Deferred: leave until the end. |

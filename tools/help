@@ -1,0 +1,66 @@
+#!/bin/sh
+# Print the `make help` listing from `target: ## description` lines.
+# Usage: tools/help MAKEFILE...
+#
+# Fits the terminal (COLUMNS, then tput, capped at 80 columns), wraps each
+# description under its own column, and puts the "(a; b)" notes at the end
+# of a description on their own dimmed lines. Colour only on a terminal,
+# and never with NO_COLOR set or TERM=dumb.
+set -u
+
+cols=${COLUMNS:-}
+case $cols in
+    ''|*[!0-9]*) cols=$(/usr/bin/tput cols 2>/dev/null) || cols= ;;
+esac
+case $cols in ''|*[!0-9]*) cols=80 ;; esac
+[ "$cols" -gt 80 ] && cols=80
+
+bold= dim= reset=
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-dumb}" != dumb ]; then
+    bold=$(printf '\033[1m') dim=$(printf '\033[2m') reset=$(printf '\033[0m')
+fi
+
+printf '%sUsage:%s make <target> [VAR=value]\n\n%sTargets:%s\n' \
+    "$bold" "$reset" "$bold" "$reset"
+
+/usr/bin/grep -hE '^[a-zA-Z_-]+:.*## ' "$@" |
+/usr/bin/awk -F ':.*## ' -v cols="$cols" \
+    -v bold="$bold" -v dim="$dim" -v reset="$reset" '
+    { name[NR] = $1; desc[NR] = $2; if (length($1) > pad) pad = length($1) }
+
+    # Print text word-wrapped to width w; lines after the first start
+    # with cont. The first line starts at the cursor, so the caller
+    # prints the name or indent before it. pre/post wrap each line.
+    function wrap(text, w, cont, pre, post,    n, i, words, line) {
+        n = split(text, words, " ")
+        line = words[1]
+        for (i = 2; i <= n; i++) {
+            if (length(line) + 1 + length(words[i]) > w) {
+                printf "%s%s%s\n%s", pre, line, post, cont
+                line = words[i]
+            } else {
+                line = line " " words[i]
+            }
+        }
+        printf "%s%s%s\n", pre, line, post
+    }
+
+    END {
+        indent = sprintf("%" (pad + 4) "s", "")
+        w = cols - pad - 4
+        if (w < 20) w = 20
+        for (i = 1; i <= NR; i++) {
+            d = desc[i]; notes = ""
+            if (match(d, / \([^()]*\)$/)) {
+                notes = substr(d, RSTART + 2, RLENGTH - 3)
+                d = substr(d, 1, RSTART - 1)
+            }
+            printf "  %s%-" pad "s%s  ", bold, name[i], reset
+            wrap(d, w, indent, "", "")
+            n = split(notes, note, "; ")
+            for (j = 1; j <= n; j++) {
+                printf "%s%s- %s", indent, dim, reset
+                wrap(note[j], w - 2, indent "  ", dim, reset)
+            }
+        }
+    }'

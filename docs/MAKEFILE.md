@@ -58,25 +58,23 @@ comment. The `help` target searches for these comments to build its list, so
 a new target documents itself by adding `## description` to its line.
 
 ```make
-	@echo "Usage: make <target>"
+	@tools/help $(MAKEFILE_LIST)
 ```
 
 Make normally prints each command before running it. A leading `@` hides the
 command and shows only its output.
 
-```make
-	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | \
-		awk -F ':.*## ' '{ printf "  %-10s %s\n", $$1, $$2 }'
-```
-
 - `$(MAKEFILE_LIST)` is a built-in variable holding the Makefile's own path.
-  `grep` finds every line shaped like `name: ... ## description`.
-- `awk` splits each line at `: ... ##` and prints the name and description
-  in two columns.
-- `$$1` is written with two dollar signs because Make uses `$` for its own
-  variables. `$$` passes a literal `$` through to the shell.
-- The trailing `\` continues the command on the next line, so `grep` and
-  `awk` run in the same shell.
+- `tools/help` finds every line shaped like `name: ... ## description` and
+  prints the names in one column and the descriptions beside them.
+- It fits the terminal: the width comes from `COLUMNS` or `tput cols`,
+  capped at 80, and long descriptions wrap under their own column. Try
+  `COLUMNS=40 make`.
+- Notes in parentheses at the end of a description, such as
+  `(uses sudo; never edits /etc/pam.d/sudo)`, become one `- ` line per
+  `;`-separated note.
+- Names are bold and notes dim, but only on a terminal; piped output, and
+  any output with `NO_COLOR` set, is plain text.
 
 ### The `test` target
 
@@ -97,6 +95,8 @@ test: ## Run offline tests (read-only; no sudo or key needed)
 - `python3 "$$t" || { ...; status=1; }`: if a script fails, print `FAIL`
   and remember it, but **keep going**, so one failure does not hide the
   next.
+- `$$t` and `$$status` have two dollar signs because Make uses `$` for its
+  own variables. `$$` passes a literal `$` through to the shell.
 - `exit $$status` makes the target itself fail (non-zero) if any script
   failed. Make then prints `make: *** [Makefile:NN: test] Error 1` (the
   recipe's exit code) and `make` itself exits with 2, Make's code for
