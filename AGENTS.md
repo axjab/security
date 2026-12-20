@@ -33,10 +33,13 @@ Mistakes here can lock the owner out of `sudo`.
 - PAM jump counts (`default=N`) in `fido` must be rechecked whenever rules are
   added, removed, or reordered.
 - Verified on Debian 13: if `sudo` includes `fido` and `/etc/pam.d/fido` is
-  missing, or a jump in it lands past its last rule, sudo refuses even the
-  correct password. Install: create `fido` before adding `@include fido`.
-  Uninstall: remove `@include fido` before removing `fido`. See
-  docs/FLOW.md, step 3.
+  missing, sudo refuses even the correct password. Install: create `fido`
+  before adding `@include fido`. Uninstall: remove `@include fido` before
+  removing `fido`.
+- Jumps in `fido` cross the `@include` boundary into `common-auth`. A
+  `default=N` that is too large can lock sudo, or **grant it with no
+  password at all** (verified: `default=3` with Debian's common-auth).
+  See docs/FLOW.md, step 3.
 
 ## Files
 

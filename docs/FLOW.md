@@ -83,20 +83,42 @@ Either way, a failure ends up at the password prompt.
 Verified against the real libpam on Debian 13 (2026-12-20), with `sudo`
 doing `@include fido` then the password:
 
-| `/etc/pam.d/fido` | Correct password | Result |
-|---|---|---|
-| Missing | refused, `System error` | **sudo broken** |
-| A jump past its last rule (e.g. `default=2`) | refused, `Permission denied` | **sudo broken** |
-| Only comments, no rules | accepted | FIDO off, password works |
-| As above (`default=1`) | accepted; wrong password refused | correct |
+| `/etc/pam.d/fido` | Result |
+|---|---|
+| Missing | Correct password refused (`System error`): **sudo locked** |
+| Only comments, no rules | FIDO off, password works |
+| As above (`default=1`) | Correct password accepted, wrong one refused |
+| A jump past its last rule | **Unpredictable, possibly no password at all** (below) |
 
-So two mistakes lock you out of `sudo` entirely, even with the right
-password:
+**Jumps do not stop at the end of this file.** PAM flattens `@include` into
+one list, so `default=N` in `fido` can jump into the lines that follow it in
+`/etc/pam.d/sudo`, i.e. into `common-auth`. Debian's `common-auth` is:
+
+```
+auth [success=1 default=ignore] pam_unix.so   # the password
+auth requisite                  pam_deny.so   # wrong password: stop, refuse
+auth required                   pam_permit.so
+```
+
+Verified with that shape (2026-12-20), gate failing (no key):
+
+| Gate rule | What it skips | Result |
+|---|---|---|
+| `default=1` (correct) | `fido-auth` | Password asked |
+| `default=2` | `fido-auth`, the password | Refused without asking: **sudo locked** |
+| `default=3` | `fido-auth`, the password, `pam_deny` | **sudo granted with no password** |
+
+So:
 
 - **Never remove `/etc/pam.d/fido` while `sudo` still includes it.** On
   uninstall, remove the `@include fido` line first. On install, create the
   file first.
-- **Recount the jumps** whenever a rule is added or removed.
+- **Recount the jumps** whenever a rule is added or removed. A wrong count
+  is not just a lock-out risk: it can **skip the password check entirely**.
+
+(Correction: the first version of this section said an over-long jump only
+locks you out. That probe had nothing after the password line. Found by
+a real-libpam test of the repo's `fido` file.)
 
 **Checked:** `make doctor`, section "/etc/pam.d/fido":
 

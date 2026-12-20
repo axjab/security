@@ -169,7 +169,7 @@ fido_rule_problems() {
                     jump = pair[p]
                     sub(/^[^=]*=/, "", jump)
                     if (jump ~ /^[0-9]+$/ && i + jump > n) {
-                        print "fail rule " i " jumps " jump ", past the last rule: sudo is BROKEN (password refused too)"; bad++
+                        print "fail rule " i " jumps " jump ", past the last rule: DANGEROUS, it jumps into common-auth and can lock sudo or skip the password"; bad++
                     }
                 }
             }

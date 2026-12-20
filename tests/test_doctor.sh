@@ -91,8 +91,9 @@ rm "$full/etc/pam.d/sudo-i"
 check 'absent sudo-i is fine' 0 'OK    sudo-i         not present' "$full"
 
 # Step 3: /etc/pam.d/fido. Verified against real libpam (2026-12-20): a
-# missing fido, or a jump past its last rule, breaks sudo even with the
-# right password. A fido with no rules is skipped: password still works.
+# missing fido breaks sudo even with the right password; a jump past its
+# last rule continues into common-auth (lock-out or no password at all).
+# A fido with no rules is skipped: password still works.
 fido=$full/etc/pam.d/fido
 rm "$fido"
 check 'missing fido included by sudo is flagged as broken' 1 \
@@ -114,7 +115,7 @@ bad() {  # bad NAME TEXT LINE...: fido with these rules must fail with TEXT
 bad 'sufficient rule fails' 'rule 2 uses sufficient' \
     'auth [success=ignore default=1] pam_exec.so /x' 'auth sufficient pam_u2f.so'
 bad 'pam_permit fails' 'rule 1 uses pam_permit' 'auth required pam_permit.so'
-bad 'jump past the end is flagged as broken' 'rule 1 jumps 2, past the last rule: sudo is BROKEN' \
+bad 'jump past the end is flagged as dangerous' 'rule 1 jumps 2, past the last rule: DANGEROUS' \
     'auth [success=ignore default=2] pam_exec.so /x' \
     'auth [success=done default=ignore] pam_exec.so /y'
 bad 'non-auth rule fails' 'rule 2 is not an auth rule' \
