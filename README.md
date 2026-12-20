@@ -1,56 +1,50 @@
 # PAM Security
 
-> FIDO2/YubiKey touch authentication for `sudo` on Debian 13, through PAM
-> (`pam_u2f`), with the password as fallback. Touch the key instead of typing
-> the password; if the key is missing, times out or fails, `sudo` asks for the
-> password as usual.
+Touch a FIDO2 key instead of typing your password for `sudo`. If the key is
+missing, times out or fails, `sudo` asks for the password as usual. For
+Debian 13 and CachyOS, through PAM and `pam_u2f`. The key is for local
+terminal use only: `sudo` now, LUKS unlock and file decryption later, each
+keeping a passphrase fallback.
 
-From here shall originate the package `core-sec` intended for my core package
-suites.
-
-The key is for local terminal use only: `sudo` now, LUKS disk unlock and file
-decryption later, each keeping a passphrase fallback.
-
-## Usage
+## Install
 
 ```sh
-make help       # list every target
-make doctor     # read-only health check of this machine
-make install    # install missing packages, build fido-auth, install PAM files
-make enroll     # register a key for you in /etc/u2f_mappings (touch it)
-make uninstall  # remove the PAM files
-make test       # offline tests, no key or sudo needed
-make shell      # throwaway Debian 13 container with your keys passed in
+curl -fsSL https://raw.githubusercontent.com/axjab/security/master/install.sh | sh
 ```
 
-`make install` never edits `/etc/pam.d/sudo`: add `@include fido` there
-yourself, before `@include common-auth`. See `docs/FLOW.md`.
+Or, from a checkout: `make install`. That's the one way to install;
+`install.sh` only fetches what it needs first. Then, with a root shell
+open:
 
-## Content
+1. In `/etc/pam.d/sudo`, add `@include fido` before `@include common-auth`
+   (on CachyOS: `auth include fido` before `auth include system-auth`).
+2. `make enroll` once per key: touch it when it blinks.
+3. `make doctor`, then `sudo -k; sudo -v`.
 
-- `fido` → `/etc/pam.d/fido`: included by `sudo` before `common-auth`; runs
-  the gate and `fido-auth`, then falls through to the password.
-- `fido-worker` → `/etc/pam.d/fido-worker`: isolated `pam_u2f` service, the
-  only rule that can authenticate.
-- `fido-prompt` → `/usr/local/libexec/`: insertion gate and notices (POSIX sh).
-- `cmd/fido-auth/` → `/usr/local/libexec/fido-auth`: the touch prompt (Go,
-  standard library only).
-- `/etc/u2f_mappings`: registered keys, written by `make enroll`.
-- `tools/`: installer, uninstaller, enrolment, doctor, test container.
-- `docs/`: `FLOW.md` (how `sudo` reaches FIDO), `MAKEFILE.md`.
-- `TESTING.md`: manual checklist with a real key.
+## Use
 
-Dependencies:
-- libpam-u2f, libpam-modules (`pam_exec`)
-- pamtester
-- fido2-tools
-- pamu2fcfg
-- coreutils (`stty`, `dd`, `timeout`, `sleep`), grep
-- golang-go (build only)
+```sh
+make help       # every target
+make doctor     # read-only report: keys, registrations, problems
+make enroll     # register another key
+make uninstall  # remove it (after taking the @include fido line out)
+make test       # offline tests: no key, no sudo
+make shell      # throwaway Debian 13 container, your keys passed in
+```
 
-Recommended:
-- ykman
+## What's where
+
+- `pam/`: the files `make install` copies into `/etc/pam.d` and
+  `/usr/local/libexec`.
+- `fido-auth/`: the Go helper that runs the key check.
+- `tools/`: the scripts behind `make`.
+- `tests/`: the offline tests.
+- `docs/`:
+  - [FLOW.md](docs/FLOW.md): how `sudo` reaches FIDO, and what breaks it.
+  - [TESTING.md](docs/TESTING.md): the checklist with a real key.
+  - [MAKEFILE.md](docs/MAKEFILE.md): a Make primer.
+  - [RULES.md](docs/RULES.md): rules for changing the repo.
 
 ## References
 
-- https://developers.yubico.com/pam-u2f/#moduleArguments
+- pam_u2f options: https://developers.yubico.com/pam-u2f/#moduleArguments

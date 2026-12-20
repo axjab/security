@@ -1,19 +1,14 @@
 # How the Makefile works
 
-A primer for this repository's `Makefile`, written for someone new to Make.
+A primer for this repo's `Makefile`, for someone new to Make.
 
-## What Make is
+## What Make does here
 
-`make` reads a file called `Makefile` and runs named commands for you. Each
-name is a **target**. You type `make <target>`, and Make runs that target's
-commands. Typing just `make` runs the default target.
+`make <target>` runs that target's commands; plain `make` runs `help`.
+Make was built to compile programs. Here it is simply the one place that
+lists every command for this repo, so nobody has to remember them.
 
-Make was built to compile programs and only rebuild what changed. Here it is
-used for something simpler: one place to find the commands you run on this
-repo (test, check, install, and so on), so neither humans nor agents have to
-remember them.
-
-## Anatomy of a rule
+## A rule
 
 ```make
 target: prerequisites ## description
@@ -21,180 +16,69 @@ target: prerequisites ## description
 	another command
 ```
 
-- **target**: the name you type after `make`.
-- **prerequisites** (optional): other targets that must run first.
-  `test: check` means "run `check`, then `test`".
-- **commands**: shell lines run in order. **They must start with a tab
-  character, not spaces.** This is Make's most famous trap: spaces produce
-  `missing separator. Stop.`
-- If any command fails (non-zero exit), Make stops right there.
+- **Commands start with a tab, not spaces.** Spaces give `missing
+  separator. Stop.`
+- **Each command line runs in its own shell,** so a `cd` is forgotten by the
+  next line. Lines ending in `\` join into one shell command, which is how
+  the longer targets keep their variables.
+- **A failing command stops the target.** Make then prints `make: ***
+  [Makefile:NN: target] Error 1`, and exits with 2.
+- **A leading `@`** hides the command itself and shows only its output.
+- **`.PHONY: name`** says the target is a command, not a file to build.
+  Every target here is phony.
+- **`## description`** is this repo's own convention: `tools/help` turns
+  those comments into the `make help` list. Notes in parentheses at the
+  end, `(a; b)`, become one line each.
 
-Each command line runs in its **own** shell. A `cd` on one line is forgotten
-by the next. Join lines with `&&` or a trailing `\` when they belong together.
-
-## Our Makefile, line by line
-
-```make
-.DEFAULT_GOAL := help
-```
-
-Plain `make` runs `help`. Without this, Make runs the first target in the
-file.
+## Variables
 
 ```make
-.PHONY: help
+SUDO ?= sudo                 # ?= : only if not already set
+args='$(if $(V),-v )...'     # $(...) is a Make variable or function
+for t in tests/test_*; ...   # $$t : a literal $ for the shell
 ```
 
-Tells Make that `help` is a command name, not a file. Make normally treats a
-target as a file to build, and skips it if a file of that name already exists.
-`.PHONY` prevents that. Every target in this repo is phony.
+Override any variable on the command line: `make install SUDO=echo` prints
+the sudo commands instead of running them.
 
-```make
-help: ## Show available commands
-```
+Two traps, both met in this repo:
 
-The `## text` part is our own convention, not Make syntax. Make sees it as a
-comment. The `help` target searches for these comments to build its list, so
-a new target documents itself by adding `## description` to its line.
+- **Built-in names.** Make predefines some variables (`AS`, `CC`, `LD`,
+  `RM`, `CFLAGS`, …), and `?=` won't replace them. `AS ?= tester` once
+  started the container as the user `as`, which is why the variable is
+  named `RUN_AS`. Check a name with `make -p | grep '^NAME '`.
+- **Environment variables become Make variables.** A `ROOT` left in your
+  shell would redirect `make install`, so only a `ROOT` typed on the
+  command line counts:
+  `FAKE_ROOT := $(if $(filter command line,$(origin ROOT)),$(ROOT))`.
 
-```make
-	@tools/help $(MAKEFILE_LIST)
-```
+## The targets, briefly
 
-Make normally prints each command before running it. A leading `@` hides the
-command and shows only its output.
+| Target | Does |
+|---|---|
+| `test` | runs every `tests/test_*.py` and `test_*.sh`; one failure doesn't stop the others, and the target fails if any failed |
+| `build` | `go build -C fido-auth` into `build/` (`BUILD_DIR=` elsewhere): a static binary (`CGO_ENABLED=0`), with the installed Go only (`GOTOOLCHAIN=local`) |
+| `install` | stops if sudo is locked out; installs missing packages (apt asks first); builds `fido-auth` as you; then `sudo tools/install` |
+| `uninstall` | `sudo tools/uninstall` (refuses while anything includes `fido`) |
+| `enroll` | `pamu2fcfg` as you, then `sudo tools/enroll` |
+| `doctor` | `tools/doctor`, through sudo when it can (`V=1` for every check, `SUDO=` for none) |
+| `keys`, `hosts` | the plugged-in keys, or the sites with a passkey on one |
+| `shell` | a throwaway Debian 13 container with your keys passed in |
 
-- `$(MAKEFILE_LIST)` is a built-in variable holding the Makefile's own path.
-- `tools/help` finds every line shaped like `name: ... ## description` and
-  prints the names in one column and the descriptions beside them.
-- It fits the terminal: the width comes from `COLUMNS` or `tput cols`,
-  capped at 80, and long descriptions wrap under their own column. Try
-  `COLUMNS=40 make`.
-- Notes in parentheses at the end of a description, such as
-  `(uses sudo; never edits /etc/pam.d/sudo)`, become one `- ` line per
-  `;`-separated note.
-- Names are bold and notes dim, but only on a terminal; piped output, and
-  any output with `NO_COLOR` set, is plain text.
+`make install SUDO= ROOT=/tmp/x` installs into a fake root without sudo:
+the tests do this.
 
-### The `test` target
-
-```make
-test: ## Run offline tests (read-only; no sudo or key needed)
-	@status=0; \
-	for t in tests/test_*.py; do \
-		echo "== $$t"; \
-		python3 "$$t" || { echo "FAIL $$t"; status=1; }; \
-	done; \
-	exit $$status
-```
-
-- The whole recipe is **one** shell command: every line but the last ends
-  in `\`, so `status` survives from line to line (see "each command line
-  runs in its own shell" above).
-- `for t in tests/test_*.py` runs every test script, in name order.
-- `python3 "$$t" || { ...; status=1; }`: if a script fails, print `FAIL`
-  and remember it, but **keep going**, so one failure does not hide the
-  next.
-- `$$t` and `$$status` have two dollar signs because Make uses `$` for its
-  own variables. `$$` passes a literal `$` through to the shell.
-- `exit $$status` makes the target itself fail (non-zero) if any script
-  failed. Make then prints `make: *** [Makefile:NN: test] Error 1` (the
-  recipe's exit code) and `make` itself exits with 2, Make's code for
-  "a target failed".
-
-## Variables, in brief
-
-```make
-NAME := value      # set once
-$(NAME)            # use it
-```
-
-Variables can be overridden from the command line: `make test NAME=other`.
-
-`?=` sets a variable only if it is not set yet, so a value from the command
-line or the environment wins:
-
-```make
-ENGINE ?= docker   # make shell ENGINE=podman  → podman
-```
-
-**Trap: built-in variables.** Make predefines some names, and `?=` does not
-replace them because they are already "set". `AS` is one: it holds the
-assembler, `as`. Our first draft used `AS ?= tester`, and the container
-started as the user `as`. That's why the variable is called `RUN_AS`. Other
-built-ins to avoid: `CC`, `CXX`, `LD`, `AR`, `RM`, `CFLAGS`. Check a name
-with `make -p | grep '^NAME '`.
-
-## Trying it
+## Trying things
 
 ```sh
-make          # same as make help
-make help
-make -n help  # dry run: print the commands without running them
+make -n install   # dry run: print the commands, run nothing
+COLUMNS=40 make   # see how help wraps
 ```
 
-## Adding a target
+A new target documents itself:
 
 ```make
 .PHONY: hello
 hello: ## Say hello
 	@echo hello
 ```
-
-It then appears in `make help` automatically.
-
-## `install` and `uninstall`
-
-```sh
-make install                    # sudo sh tools/install
-make uninstall                  # sudo sh tools/uninstall
-make install SUDO= ROOT=/tmp/x  # into a fake root, no sudo (tests do this)
-```
-
-- `install` copies `fido-worker`, `fido-prompt`, `fido-auth` and, last,
-  `fido` into place. Each file is written as `.NAME.new` and then renamed,
-  so `/etc/pam.d/fido` is never missing (a missing `fido` locks sudo; see
-  docs/FLOW.md, step 3). It does **not** add `@include fido` to
-  `/etc/pam.d/sudo`: do that by hand, with a root shell open.
-- `uninstall` refuses, changing nothing, while any file in `/etc/pam.d`
-  still includes `fido`. Remove that line first. Then it removes `fido`
-  first and the other three after.
-- Both copy every file they overwrite or remove to
-  `/var/backups/security-fido/<time>-<pid>/` and print that path.
-- `ROOT` is passed as `--root DIR`, not as an environment variable, because
-  sudo resets the environment.
-- Only a `ROOT` typed on the command line counts. Make turns every
-  environment variable into a Make variable too, so a `ROOT` left over in
-  your shell would otherwise redirect `make install`. `$(origin ROOT)` tells
-  where a variable came from (`command line`, `environment`, `file`, ...):
-
-  ```make
-  FAKE_ROOT := $(if $(filter command line,$(origin ROOT)),$(ROOT))
-  ```
-
-### The `build` target
-
-```make
-BUILD_DIR ?= build
-
-build: ## Build the Go fido-auth into build/ (needs go; nothing is installed)
-	@mkdir -p "$(BUILD_DIR)"
-	@sh tools/spin "Building fido-auth" env CGO_ENABLED=0 GOTOOLCHAIN=local \
-		go build -trimpath -buildvcs=false \
-		-ldflags='-s -w' -o "$(BUILD_DIR)/fido-auth" ./cmd/fido-auth
-```
-
-- `tools/spin MESSAGE COMMAND...` runs the command with a spinner and the
-  elapsed time, then prints `Building fido-auth: done (9s)` (or `failed`,
-  with the command's output). It animates only on a terminal; in a pipe, a
-  log or a test it just runs the command, adding nothing. `make shell` uses
-  it for the image build too. It is never used for steps that ask for
-  something (apt-get, sudo, touching a key): those show their own prompts.
-- `env VAR=value command` sets the variables for that one command, like
-  `VAR=value command` would without `env` (here the command is `tools/spin`,
-  which then runs `env`).
-- `CGO_ENABLED=0`: a static binary, with no C library needed at runtime.
-- `GOTOOLCHAIN=local`: use the installed Go; never download another one.
-- `-trimpath -buildvcs=false`: no local paths or git details baked in.
-- `-ldflags='-s -w'`: strip debug symbols, for a smaller binary.
-- `make build BUILD_DIR=/tmp/x` builds somewhere else (the tests do this).
