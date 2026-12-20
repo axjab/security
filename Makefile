@@ -41,8 +41,11 @@ RUN_AS ?= tester
 .PHONY: container
 container: ## Open a throwaway Debian 13 shell (RUN_AS=root for root; password: tester)
 	$(ENGINE) build -q -t $(IMAGE) tools/container
+	@# The shell's exit code is that of your last command; ignore it.
+	@# 125-127 mean the engine itself failed to start the container.
 	$(ENGINE) run --rm -it --hostname fido-test --user $(RUN_AS) \
-		-v "$(CURDIR)":/src:ro $(IMAGE)
+		-v "$(CURDIR)":/src:ro $(IMAGE); \
+	code=$$?; [ $$code -lt 125 ] || exit $$code
 
 .PHONY: doctor
 doctor: ## Check this machine's FIDO sudo setup (read-only)
