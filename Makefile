@@ -13,8 +13,13 @@ help: ## Show available commands
 .PHONY: test
 test: ## Run offline tests (read-only; no sudo or key needed)
 	@status=0; \
-	for t in tests/test_*.py; do \
+	for t in tests/test_*.py tests/test_*.sh; do \
 		echo "== $$t"; \
-		python3 "$$t" || { echo "FAIL $$t"; status=1; }; \
+		case $$t in *.py) run=python3 ;; *) run=sh ;; esac; \
+		$$run "$$t" || { echo "FAIL $$t"; status=1; }; \
 	done; \
 	exit $$status
+
+.PHONY: doctor
+doctor: ## Check this machine's FIDO sudo setup (read-only)
+	@sh tools/doctor

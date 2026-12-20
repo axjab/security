@@ -40,6 +40,7 @@ Mistakes here can lock the owner out of `sudo`.
 | `install.sh` | – | Root installer with backups. |
 | `TESTING.md` | – | Manual hardware checklist; update when behaviour changes. |
 | `Makefile` | – | Main interface: install, uninstall, test, everything. |
+| `tools/doctor` | – | Read-only health check behind `make doctor`. `DOCTOR_ROOT` fakes `/` for tests. |
 | `yubikey-touch/` | `usr/` tree | Disabled by the owner; kept for possible future use. Do not delete, extend, or wire into `make`. |
 | `.pkg/packages/core-sec/` | – | Draft Debian package metadata. Deferred: leave until the end. |
 
@@ -68,6 +69,8 @@ Run `make help` to see what exists. See `docs/MAKEFILE.md`.
 ## Verification
 
 ```sh
+make test     # all offline tests (read-only)
+make doctor   # read-only check of the machine it runs on
 sh -n fido-prompt install.sh
 python3 -c 'import ast;ast.parse(open("fido-auth").read())'
 python3 tests/test_gate.py        # mocked USB/FIDO, real PTY

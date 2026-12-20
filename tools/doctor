@@ -1,0 +1,61 @@
+#!/bin/sh
+# Read-only health check for the FIDO sudo setup. Run via `make doctor`.
+# Never writes files, never calls sudo, never touches a key.
+#
+# DOCTOR_ROOT prefixes every checked path; tests point it at a fake tree.
+
+ROOT=${DOCTOR_ROOT:-}
+failures=0
+missing_packages=
+
+ok() { printf 'OK    %-14s %s\n' "$1" "$2"; }
+
+fail() {
+    printf 'FAIL  %-14s %s (package: %s)\n' "$1" "$2" "$3"
+    failures=$((failures + 1))
+    case " $missing_packages " in
+        *" $3 "*) ;;
+        *) missing_packages="$missing_packages $3" ;;
+    esac
+}
+
+# check_program NAME PACKAGE: NAME must be an executable in /usr/bin.
+check_program() {
+    if [ -x "$ROOT/usr/bin/$1" ]; then
+        ok "$1" "/usr/bin/$1"
+    else
+        fail "$1" "/usr/bin/$1 not found" "$2"
+    fi
+}
+
+# check_pam_module NAME PACKAGE: NAME must exist in a PAM module directory.
+check_pam_module() {
+    for dir in "$ROOT"/usr/lib/*/security "$ROOT"/usr/lib/security; do
+        if [ -f "$dir/$1" ]; then
+            ok "$1" "${dir#"$ROOT"}/$1"
+            return
+        fi
+    done
+    fail "$1" "PAM module not found" "$2"
+}
+
+echo '== Dependencies'
+check_pam_module pam_u2f.so libpam-u2f
+check_pam_module pam_exec.so libpam-modules
+check_program pamtester pamtester
+check_program fido2-token fido2-tools
+check_program lsusb usbutils
+check_program python3 python3    # until fido-auth moves to Go
+for tool in stty dd timeout sleep; do
+    check_program "$tool" coreutils
+done
+check_program grep grep
+
+echo
+if [ "$failures" -eq 0 ]; then
+    echo 'All checks passed.'
+    exit 0
+fi
+echo "$failures check(s) failed."
+echo "To install:  sudo apt install$missing_packages"
+exit 1
