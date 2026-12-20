@@ -63,6 +63,16 @@ shell: ## Open a throwaway Debian 13 shell with your FIDO keys (plug them in fir
 		-v "$(CURDIR)":/src:ro $(IMAGE); \
 	code=$$?; [ $$code -lt 125 ] || exit $$code
 
+# DEV=/dev/hidrawN picks a key for make sites when several are plugged in.
+DEV ?=
+
+.PHONY: keys sites
+keys: ## List the FIDO keys plugged in (read-only)
+	@FIDO2_TOKEN=$(FIDO2_TOKEN) sh tools/sites keys
+
+sites: ## List the sites with a passkey on the plugged-in key (read-only; asks for the key's PIN; DEV= to pick a key)
+	@FIDO2_TOKEN=$(FIDO2_TOKEN) sh tools/sites sites $(DEV)
+
 .PHONY: doctor
 doctor: ## Check this machine's FIDO sudo setup (read-only; uses sudo to read the key list; V=1 for every check)
 	@# Through sudo, so root-only files (the key list) can be read. Doctor

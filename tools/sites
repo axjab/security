@@ -1,0 +1,52 @@
+#!/bin/sh
+# List detected FIDO keys, or the sites (relying parties) that have a passkey
+# stored on one. Read-only: only `fido2-token -L` is used. Run via `make keys`
+# and `make sites`.
+#
+# Usage: sites keys
+#        sites sites [DEVICE]   (DEVICE needed only when several keys are in)
+#
+# Listing sites asks for the key's PIN (fido2-token prompts on the terminal).
+set -eu
+
+FIDO2_TOKEN=${FIDO2_TOKEN:-/usr/bin/fido2-token}
+usage() { echo "usage: $0 keys | sites [DEVICE]" >&2; exit 2; }
+
+command -v "$FIDO2_TOKEN" >/dev/null 2>&1 || {
+    echo 'fido2-token is not installed: run make install first (it installs fido2-tools)' >&2
+    exit 1; }
+
+keys=$("$FIDO2_TOKEN" -L 2>/dev/null) || keys=
+[ -n "$keys" ] || { echo 'No FIDO key found: plug it in and try again.' >&2; exit 1; }
+
+case ${1:-} in
+    keys) [ $# -eq 1 ] || usage; printf '%s\n' "$keys"; exit 0 ;;
+    sites) [ $# -le 2 ] || usage ;;
+    *) usage ;;
+esac
+
+devs=$(printf '%s\n' "$keys" | sed -n 's|^\(/dev/[^:]*\):.*|\1|p')
+dev=${2:-}
+if [ -z "$dev" ]; then
+    if [ "$(printf '%s\n' "$devs" | wc -l)" -ne 1 ]; then
+        echo 'Several FIDO keys are plugged in. Pick one with DEV=, e.g.:' >&2
+        printf '%s\n' "$devs" | sed 's|^|  make sites DEV=|' >&2
+        exit 1
+    fi
+    dev=$devs
+elif ! printf '%s\n' "$devs" | grep -qxF -- "$dev"; then
+    echo "$dev is not a detected FIDO key. Detected:" >&2
+    printf '%s\n' "$devs" | sed 's/^/  /' >&2
+    exit 1
+fi
+
+echo "Sites with a passkey on $dev (enter the key's PIN if asked):"
+rps=$("$FIDO2_TOKEN" -L -r "$dev") || {
+    echo "Could not read $dev (wrong PIN, no PIN set, or key removed?)" >&2; exit 1; }
+if [ -z "$rps" ]; then
+    echo '  No passkeys stored on this key.'
+else
+    # Lines are "NN: <rp id hash> <rp id>"; show the rp id.
+    printf '%s\n' "$rps" | sed -n 's/^[0-9]*: [^ ]* //p' | sed 's/^/  /'
+fi
+echo 'Note: sudo keys (pam_u2f) are not stored on the key; see /etc/u2f_mappings.'
