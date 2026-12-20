@@ -139,6 +139,23 @@ pam_includes() {
         $1 == "auth" && ($2 == "include" || $2 == "substack") { print $3 }'
 }
 
+# fido_users: the PAM services that pull in fido, any rule type, space
+# separated. Same rule as tools/uninstall: if fido is missing, each of
+# these fails (verified for auth and account includes).
+fido_users() {
+    users=
+    for f in "$ROOT"/etc/pam.d/*; do
+        [ -f "$f" ] && [ "${f##*/}" != fido ] || continue
+        if sed 's/#.*//' "$f" | awk '
+            $1 == "@include" && $2 == "fido" { found = 1 }
+            ($2 == "include" || $2 == "substack") && $3 == "fido" { found = 1 }
+            END { exit !found }'; then
+            users="$users ${f#"$ROOT"}"
+        fi
+    done
+    printf '%s\n' "${users# }"
+}
+
 # pam_verdict SERVICE: one of ok, after, nofallback, nofido, delegates, none.
 pam_verdict() {
     n=0 fido=0 common=0 delegate=0
@@ -244,10 +261,10 @@ fido_rule_problems() {
 check_fido_service() {
     file=/etc/pam.d/fido
     if [ ! -f "$ROOT$file" ]; then
-        if [ -f "$ROOT/etc/pam.d/sudo" ] &&
-           pam_includes "$ROOT/etc/pam.d/sudo" | grep -qx fido; then
-            problem "$file is missing, but sudo includes it: sudo is BROKEN" \
-                'fix: restore it, or remove "@include fido" from /etc/pam.d/sudo (keep a root shell open)'
+        users=$(fido_users)
+        if [ -n "$users" ]; then
+            problem "$file is missing, but $(echo "$users" | sed 's/ /, /g') includes it: sudo is BROKEN" \
+                'fix: restore it (make install), or remove the "@include fido" lines (keep a root shell open)'
         else
             problem "$file is not installed"
         fi

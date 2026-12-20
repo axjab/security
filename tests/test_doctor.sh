@@ -151,10 +151,16 @@ check 'absent sudo-i is fine' 0 '✓ /etc/pam.d/sudo-i not present' "$full" -v
 fido=$full/etc/pam.d/fido
 rm "$fido"
 check 'missing fido included by sudo is flagged as broken' 1 \
-    '✗ /etc/pam.d/fido is missing, but sudo includes it: sudo is BROKEN' "$full"
+    '✗ /etc/pam.d/fido is missing, but /etc/pam.d/sudo includes it: sudo is BROKEN' "$full"
 pam sudo '@include common-auth'
 check 'missing fido not included: only not installed' 1 \
     '✗ /etc/pam.d/fido is not installed' "$full"
+# Any service and any rule type count: "account include fido" with fido
+# missing fails the account check (verified against real libpam).
+pam su '@include common-auth' 'account include fido'
+check 'missing fido included by another service, any rule type' 1 \
+    '✗ /etc/pam.d/fido is missing, but /etc/pam.d/su includes it: sudo is BROKEN' "$full"
+rm "$full/etc/pam.d/su"
 pam sudo '@include fido' '@include common-auth'
 
 printf '# only comments\n' > "$fido"

@@ -104,6 +104,15 @@ out=$(sh "$UNINSTALL" --root "$r" 2>&1); code=$?
 expect 'uninstall refuses on "auth substack fido"' [ "$code" -ne 0 ]
 expect 'substack refusal leaves files installed' installed "$r"
 
+# Any rule type counts (verified: a missing fido behind "account include"
+# makes the account check fail, so sudo is refused too).
+for line in 'account include fido' 'session  substack  fido' 'password include fido'; do
+    printf '%s\n' "$line" > "$r/etc/pam.d/sudo"
+    out=$(sh "$UNINSTALL" --root "$r" 2>&1); code=$?
+    expect "uninstall refuses on \"$line\"" [ "$code" -ne 0 ]
+    expect "\"$line\" refusal leaves files installed" installed "$r"
+done
+
 # 5. Not fooled by a commented-out include: removes all four, with backups.
 printf '%s\n' '#%PAM-1.0' '# @include fido' '@include common-auth' > "$r/etc/pam.d/sudo"
 out=$(sh "$UNINSTALL" --root "$r" 2>&1); code=$?

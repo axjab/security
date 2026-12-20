@@ -121,9 +121,12 @@ Verified with that shape (2026-12-20), gate failing (no key):
 
 So:
 
-- **Never remove `/etc/pam.d/fido` while `sudo` still includes it.** On
+- **Never remove `/etc/pam.d/fido` while anything still includes it.** On
   uninstall, remove the `@include fido` line first. On install, create the
-  file first.
+  file first. `make install` and `make uninstall` follow this order, and
+  `make uninstall` refuses while any file in `/etc/pam.d` includes `fido`.
+  Any rule type counts: verified, a missing `fido` behind
+  `account include fido` fails sudo's account check, so sudo is refused too.
 - **Recount the jumps** whenever a rule is added or removed. A wrong count
   is not just a lock-out risk: it can **skip the password check entirely**.
 
@@ -135,7 +138,7 @@ a real-libpam test of the repo's `fido` file.)
 
 | Check | Problem message |
 |---|---|
-| Exists | `✗ … is not installed`, or `✗ … is missing, but sudo includes it: sudo is BROKEN` |
+| Exists | `✗ … is not installed`, or `✗ … is missing, but /etc/pam.d/X includes it: sudo is BROKEN` (any service, any rule type) |
 | Rules | `✗ /etc/pam.d/fido: rule N …`: a non-`auth` rule, `sufficient` or `pam_permit` (success without a key), or a jump past the last rule (`DANGEROUS`) |
 | Same as the repo | `✗ … differs from the repo`, with the `diff` command to see how. If only whole-line comments or blank lines differ: `! … in comments only` (a warning). |
 
