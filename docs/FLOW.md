@@ -28,3 +28,36 @@ helpers write directly to the terminal.
 
 **Possible later check:** a root-only `sudo make doctor` mode that reads
 sudoers and warns about `NOPASSWD`. Not planned yet.
+
+## 2. `/etc/pam.d/sudo` and `/etc/pam.d/sudo-i`
+
+PAM reads the service file named by sudo, top to bottom. Two lines matter:
+
+```
+@include fido          # try FIDO first (step 3)
+@include common-auth   # then the normal password
+```
+
+- `fido` must come **before** `common-auth`. After it, the password is asked
+  first and FIDO only runs if the password fails.
+- `common-auth` must stay. It is the password fallback; without it a FIDO
+  failure leaves no way in.
+- `sudo -i` uses `/etc/pam.d/sudo-i` instead. On Debian it has its own
+  `@include common-auth` and **no** `fido`, so `sudo -i` asks for the
+  password only. That is safe, but surprising.
+
+These files are edited by hand by the owner; nothing in this repo edits them.
+
+**Checked:** `make doctor`, section "PAM wiring":
+
+| Result | Meaning |
+|---|---|
+| `OK fido before common-auth` | Correct. |
+| `FAIL fido not included` | FIDO is never asked for this service. |
+| `FAIL fido after common-auth` | Password is asked first. |
+| `FAIL common-auth not included` | No password fallback. |
+| `WARN` (sudo-i only) | `sudo -i` skips FIDO; the password still works. |
+| `OK … (via sudo)` | sudo-i includes `sudo`, so it behaves the same. |
+
+Doctor understands `@include NAME` and `auth include|substack NAME`, and
+ignores commented-out lines.

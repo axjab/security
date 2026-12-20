@@ -16,11 +16,23 @@ case ${1:-} in
     *) echo "usage: $0 [--missing-packages]" >&2; exit 2 ;;
 esac
 failures=0
+warnings=0
 missing_packages=
 
 say() { [ "$QUIET" -eq 1 ] || printf "$@"; }
 
 ok() { say 'OK    %-14s %s\n' "$1" "$2"; }
+
+warn() {
+    say 'WARN  %-14s %s\n' "$1" "$2"
+    warnings=$((warnings + 1))
+}
+
+# problem NAME TEXT: a failure that no package install can fix.
+problem() {
+    say 'FAIL  %-14s %s\n' "$1" "$2"
+    failures=$((failures + 1))
+}
 
 fail() {
     say 'FAIL  %-14s %s (package: %s)\n' "$1" "$2" "$3"
@@ -51,6 +63,76 @@ check_pam_module() {
     fail "$1" "PAM module not found" "$2"
 }
 
+# pam_includes FILE: the services FILE pulls in, in order, one per line.
+# Understands `@include NAME` and `auth include|substack NAME`.
+pam_includes() {
+    sed 's/#.*//' "$1" | awk '
+        $1 == "@include" { print $2; next }
+        $1 == "auth" && ($2 == "include" || $2 == "substack") { print $3 }'
+}
+
+# pam_verdict SERVICE: print "ok|fail|nofido|delegates TEXT" for one file.
+pam_verdict() {
+    n=0 fido=0 common=0 delegate=0
+    for service in $(pam_includes "$ROOT/etc/pam.d/$1"); do
+        n=$((n + 1))
+        case $service in
+            fido) [ "$fido" -ne 0 ] || fido=$n ;;
+            common-auth) [ "$common" -ne 0 ] || common=$n ;;
+            sudo) [ "$delegate" -ne 0 ] || delegate=$n ;;
+        esac
+    done
+    if [ "$fido" -ne 0 ] && [ "$common" -ne 0 ]; then
+        if [ "$fido" -lt "$common" ]; then
+            echo 'ok fido before common-auth'
+        else
+            echo 'fail fido after common-auth (password is asked first)'
+        fi
+    elif [ "$fido" -ne 0 ]; then
+        echo 'fail common-auth not included (no password fallback)'
+    elif [ "$common" -ne 0 ]; then
+        echo 'nofido fido not included'
+    elif [ "$delegate" -ne 0 ]; then
+        echo 'delegates'
+    else
+        echo 'fail neither fido nor common-auth included'
+    fi
+}
+
+# check_sudo_service SERVICE: report how SERVICE reaches FIDO.
+# A missing fido include fails for sudo, but only warns for sudo-i:
+# it is safe (password still asked) yet `sudo -i` skips FIDO.
+check_sudo_service() {
+    file=/etc/pam.d/$1
+    suffix=
+    if [ ! -f "$ROOT$file" ]; then
+        if [ "$1" = sudo ]; then
+            problem "$1" "$file not found"
+        else
+            ok "$1" 'not present'
+        fi
+        return
+    fi
+    verdict=$(pam_verdict "$1")
+    if [ "$verdict" = delegates ] && [ "$1" != sudo ] &&
+       [ -f "$ROOT/etc/pam.d/sudo" ]; then
+        verdict=$(pam_verdict sudo)
+        suffix=' (via sudo)'
+    fi
+    text=${verdict#* }$suffix
+    case $verdict in
+        ok\ *) ok "$1" "$text" ;;
+        nofido\ *)
+            if [ "$1" = sudo ]; then
+                problem "$1" "$text (FIDO is never asked)"
+            else
+                warn "$1" "$text (sudo -i asks for the password only)"
+            fi
+            ;;
+        *) problem "$1" "$text" ;;
+    esac
+}
+
 say '== Dependencies\n'
 check_pam_module pam_u2f.so libpam-u2f
 check_pam_module pam_exec.so libpam-modules
@@ -63,6 +145,10 @@ for tool in stty dd timeout sleep; do
 done
 check_program grep grep
 
+say '\n== PAM wiring (docs/FLOW.md, step 2)\n'
+check_sudo_service sudo
+check_sudo_service sudo-i
+
 if [ "$QUIET" -eq 1 ]; then
     printf '%s\n' "${missing_packages# }"
     exit 0
@@ -70,9 +156,15 @@ fi
 
 echo
 if [ "$failures" -eq 0 ]; then
-    echo 'All checks passed.'
+    if [ "$warnings" -eq 0 ]; then
+        echo 'All checks passed.'
+    else
+        echo "All checks passed, with $warnings warning(s)."
+    fi
     exit 0
 fi
-echo "$failures check(s) failed."
-echo "To install:  make deps   (runs: sudo apt-get install$missing_packages)"
+echo "$failures check(s) failed, $warnings warning(s)."
+if [ -n "$missing_packages" ]; then
+    echo "To install:  make deps   (runs: sudo apt-get install$missing_packages)"
+fi
 exit 1
