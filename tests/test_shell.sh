@@ -13,7 +13,7 @@ fail() { echo "FAIL $1"; printf '%s\n' "$out" | sed 's/^/    /'; status=1; }
 has() { printf '%s\n' "$out" | grep -qF -- "$1"; }
 
 engine=$tmp/engine
-printf '#!/bin/sh\necho "ENGINE $*"\n' > "$engine"
+printf '#!/bin/sh\necho "ENGINE $*"\n[ "$1" != run ] || exit "${FAKE_EXIT:-0}"\n' > "$engine"
 keys=$tmp/fido2-token
 cat > "$keys" <<'EOF'
 #!/bin/sh
@@ -78,5 +78,17 @@ if grep -q 'pamu2fcfg' "$REPO/tools/container/Dockerfile"; then
 else
     out=; fail 'the image has pamu2fcfg for make enroll'
 fi
+
+# Leaving the shell: its exit code is that of your last command (130 after
+# Ctrl+C); that is not a failure. Only 125-127 are the engine's own errors.
+for c in 0 1 2 130; do
+    shell FAKE_EXIT=$c; code=$?
+    out=$(env FAKE_EXIT=$c make -s -C "$REPO" shell ENGINE="$engine" FIDO2_TOKEN="$keys" 2>&1); code=$?
+    if [ "$code" -eq 0 ] && ! has 'Error'; then pass "shell exit $c is not an error"; else fail "shell exit $c is not an error"; fi
+done
+for c in 125 126 127; do
+    out=$(env FAKE_EXIT=$c make -s -C "$REPO" shell ENGINE="$engine" FIDO2_TOKEN="$keys" 2>&1); code=$?
+    if [ "$code" -ne 0 ]; then pass "engine error $c fails make shell"; else fail "engine error $c fails make shell"; fi
+done
 
 exit $status

@@ -51,7 +51,7 @@ shell: ## Open a throwaway Debian 13 shell with your FIDO keys (plug them in fir
 	@# Every FIDO key on the host goes in (--device). The image's entrypoint
 	@# gives RUN_AS access to them, then becomes RUN_AS.
 	@# The shell's exit code is that of your last command; ignore it.
-	@# 125-127 mean the engine itself failed to start the container.
+	@# Only 125-127 mean the engine itself failed (130 = Ctrl+C in the shell).
 	@devs=; \
 	if ! command -v $(FIDO2_TOKEN) >/dev/null 2>&1; then \
 		echo "fido2-token is not installed on this host (make install installs it): no keys in the container"; \
@@ -64,7 +64,7 @@ shell: ## Open a throwaway Debian 13 shell with your FIDO keys (plug them in fir
 	$(ENGINE) run --rm -it --hostname fido-test -e RUN_AS=$(RUN_AS) \
 		$$(for d in $$devs; do printf ' --device %s' "$$d"; done) \
 		-v "$(CURDIR)":/src:ro $(IMAGE); \
-	code=$$?; [ $$code -lt 125 ] || exit $$code
+	code=$$?; case $$code in 125|126|127) exit $$code ;; esac
 
 # DEV=/dev/hidrawN picks a key for make sites when several are plugged in.
 DEV ?=
