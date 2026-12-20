@@ -28,7 +28,7 @@ ends_blank() {
 blank_before_make_error() {
     name=$1; shift
     "$@" > "$tmp/out" 2>&1
-    if tail -n 1 "$tmp/out" | grep -q '^make: \*\*\*' &&
+    if tail -n 1 "$tmp/out" | grep -Eq '^make(\[[0-9]+\])?: \*\*\*' &&
        [ -z "$(tail -n 2 "$tmp/out" | head -n 1)" ]; then
         echo "PASS $name"
     else
