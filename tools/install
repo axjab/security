@@ -18,6 +18,8 @@
 # Dependencies are not checked here: that is `make doctor`'s job, and it
 # keeps this script testable on any machine.
 set -eu
+# End with an empty line on every exit, so the next prompt stands apart.
+trap 'echo' EXIT
 
 ROOT= AUTH=
 usage() { echo "usage: $0 --auth FILE [--root DIR]" >&2; exit 2; }

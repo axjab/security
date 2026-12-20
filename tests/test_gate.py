@@ -136,3 +136,22 @@ scenario('commented-out entry does not count', 0, 1,
          shown=NOTE, within=1.5)
 scenario('a user line without a credential does not count', 0, 1,
          mappings='nobody:\n', user='nobody', shown=NOTE, within=1.5)
+
+
+def notice_ends_blank(mode, text):
+    """A final notice (fido-prompt MODE) ends with an empty line, so what
+    follows (sudo's prompt, the command's output) stands apart."""
+    master, slave = pty.openpty()
+    env = dict(os.environ, PAM_TTY=os.ttyname(slave))
+    subprocess.run((str(ROOT / 'fido-prompt'), mode), env=env, timeout=5)
+    out = read_tty(master)
+    os.close(master)
+    os.close(slave)
+    assert text in out, (mode, out)
+    assert out.endswith('\r\n\r\n') or out.endswith('\n\n'), (mode, repr(out[-20:]))
+    print('PASS', f'notice {mode} ends with an empty line')
+
+
+notice_ends_blank('accepted', 'KEY ACCEPTED')
+notice_ends_blank('wrong', 'WRONG KEY')
+notice_ends_blank('skipped', 'Key skipped')

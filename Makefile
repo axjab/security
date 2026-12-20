@@ -6,7 +6,8 @@
 help: ## Show available commands
 	@tools/help $(MAKEFILE_LIST)
 
-.PHONY: test
+.PHONY: test tests
+tests: test  # alias, for the plural habit
 test: ## Run offline tests (read-only; no sudo or key needed)
 	@status=0; \
 	for t in tests/test_*.py tests/test_*.sh; do \
@@ -136,11 +137,11 @@ ENROLL_USER ?=
 enroll: ## Register a FIDO key for you in /etc/u2f_mappings (touch it when it blinks; uses sudo)
 	@[ -n "$(FAKE_ROOT)" ] || sh tools/doctor --check-lockout
 	@command -v $(PAMU2FCFG) >/dev/null 2>&1 || { \
-		echo "pamu2fcfg is not installed: run make install first (it installs it)" >&2; exit 1; }
+		printf '%s\n\n' "pamu2fcfg is not installed: run make install first (it installs it)" >&2; exit 1; }
 	@user=$(if $(ENROLL_USER),$(ENROLL_USER),$${SUDO_USER:-$$(id -un)}); \
 	echo "Registering a key for $$user on $$(hostname). Touch your key when it blinks..."; \
 	line=$$($(PAMU2FCFG) -u "$$user") || { \
-		echo "pamu2fcfg failed. Is the key plugged in?" >&2; exit 1; }; \
+		printf '%s\n\n' "pamu2fcfg failed. Is the key plugged in?" >&2; exit 1; }; \
 	printf '%s\n' "$$line" | $(SUDO) sh tools/enroll \
 		$(if $(FAKE_ROOT),--root "$(FAKE_ROOT)") "$$user"
 

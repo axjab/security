@@ -8,6 +8,8 @@
 #
 # Listing sites asks for the key's PIN (fido2-token prompts on the terminal).
 set -eu
+# End with an empty line on every exit, so the next prompt stands apart.
+trap 'echo' EXIT
 
 FIDO2_TOKEN=${FIDO2_TOKEN:-/usr/bin/fido2-token}
 usage() { echo "usage: $0 keys | sites [DEVICE]" >&2; exit 2; }
@@ -42,7 +44,7 @@ fi
 
 echo "Sites with a passkey on $dev (enter the key's PIN if asked):"
 errors=$(mktemp) || exit 1
-trap 'rm -f "$errors"' EXIT
+trap 'rm -f "$errors"; echo' EXIT
 if ! rps=$("$FIDO2_TOKEN" -L -r "$dev" 2>"$errors"); then
     # No PIN set: the key can't list its passkeys. A fact, not an error.
     if grep -q FIDO_ERR_PIN_REQUIRED "$errors"; then

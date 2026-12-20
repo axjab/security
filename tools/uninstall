@@ -10,6 +10,8 @@
 # sudo (docs/FLOW.md, step 3). So this refuses, changing nothing, until no
 # service includes it. Then fido goes first, the helpers and worker after.
 set -eu
+# End with an empty line on every exit, so the next prompt stands apart.
+trap 'echo' EXIT
 
 ROOT=
 case $# in

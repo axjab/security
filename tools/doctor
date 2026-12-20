@@ -33,6 +33,9 @@ while [ $# -gt 0 ]; do
     esac
     shift
 done
+# End with an empty line, so the next prompt stands apart (not in the
+# machine-read modes). On every exit, including errors.
+case $MODE in short|verbose) trap 'echo' EXIT ;; esac
 
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
     GREEN=$(printf '\033[32m') RED=$(printf '\033[31m')

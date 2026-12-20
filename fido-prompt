@@ -67,22 +67,22 @@ show_countdown() {
 
 show_accepted_key() {
     clear_prompt
-    printf '\033[38;2;74;222;128m%s KEY ACCEPTED\033[0m\n' "$ICON" >&3
+    printf '\033[38;2;74;222;128m%s KEY ACCEPTED\033[0m\n\n' "$ICON" >&3
 }
 
 show_wrong_key() {
     clear_prompt
-    printf '\033[38;2;239;68;68m%s WRONG KEY\033[0m\n' "$ICON" >&3
+    printf '\033[38;2;239;68;68m%s WRONG KEY\033[0m\n\n' "$ICON" >&3
 }
 
 show_skipped() {
     show_prompt 'Key skipped'
-    printf '\n' >&3
+    printf '\n\n' >&3
 }
 
 show_not_registered() {
     clear_prompt
-    printf '\033[38;2;148;163;184m%s No FIDO key registered for %s: using the password (make enroll)\033[0m\n' \
+    printf '\033[38;2;148;163;184m%s No FIDO key registered for %s: using the password (make enroll)\033[0m\n\n' \
         "$ICON" "$1" >&3
 }
 

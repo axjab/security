@@ -10,6 +10,8 @@
 # backup first, and the file replaced in one step (write .new, then mv),
 # keeping its mode (new files: 0644, root-owned). It never removes keys.
 set -eu
+# End with an empty line on every exit, so the next prompt stands apart.
+trap 'echo' EXIT
 
 ROOT=
 usage() { echo "usage: $0 [--root DIR] USER  (credential line on stdin)" >&2; exit 2; }
@@ -69,7 +71,7 @@ if [ -f "$target" ]; then
     echo "Previous file backed up in $backup_dir"
 fi
 new=$dir/.${file##*/}.new
-trap 'rm -f "$new"' EXIT
+trap 'rm -f "$new"; echo' EXIT
 {
     if [ -f "$target" ]; then
         # Append to the user's first line, or add a line for them at the end.
@@ -84,7 +86,7 @@ trap 'rm -f "$new"' EXIT
 chmod "$mode" "$new"
 [ "$(id -u)" -ne 0 ] || chown 0:0 "$new"
 mv -f "$new" "$target"
-trap - EXIT
+trap 'echo' EXIT
 
 count=$(awk -F: -v user="$user" '
     $1 == user { for (i = 2; i <= NF; i++) if ($i != "") n++ }

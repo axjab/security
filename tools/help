@@ -7,6 +7,8 @@
 # of a description on their own dimmed lines. Colour only on a terminal,
 # and never with NO_COLOR set or TERM=dumb.
 set -u
+# End with an empty line, so the next prompt stands apart.
+trap 'echo' EXIT
 
 cols=${COLUMNS:-}
 case $cols in
