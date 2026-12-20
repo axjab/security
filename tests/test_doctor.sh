@@ -440,8 +440,10 @@ check 'writable mappings fails' 1 '✗ /etc/u2f_mappings is writable by non-root
 chmod 0644 "$maps"
 if [ "$(id -u)" -ne 0 ]; then
     chmod 000 "$maps"
-    check 'root-only file: says to use sudo' 0 \
-        '! /etc/u2f_mappings can only be read by root: run sudo make doctor to list the keys' "$full"
+    # Not an error, not a warning: just a note (make doctor uses sudo itself).
+    check 'root-only file: a note, not a warning' 0 \
+        '· /etc/u2f_mappings is readable by root only: key list skipped (make doctor shows it when sudo works)' "$full"
+    check 'root-only file: summary still looks good' 0 '✓ FIDO sudo setup looks good (' "$full"
     chmod 0644 "$maps"
 fi
 sed 's|authfile=/etc/u2f_mappings|authfile=/etc/fido/keys|' "$REPO/fido-worker" > "$worker"

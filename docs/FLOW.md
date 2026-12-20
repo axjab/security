@@ -12,7 +12,14 @@ step; `make doctor` checks the steps that can be checked without root.
 - `✓ FIDO sudo setup looks good (N checks)` when there is nothing to report.
 
 `make doctor V=1` shows every check, grouped by the steps below. Doctor only
-reads files; it never writes, never calls sudo, never touches a key.
+reads files; it never writes and never touches a key.
+
+`make doctor` runs it through `sudo` by itself, so root-only files such as
+the key list can be read; that asks for your key or password like any sudo.
+sudo is optional: if it is locked out, declined or fails, doctor runs
+without it and says so, and root-only files are skipped with a `·` note
+(not a problem, not a warning). No sudo when you are already root, or with
+`make doctor SUDO=`.
 
 ## 1. sudo and sudoers
 

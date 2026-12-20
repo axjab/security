@@ -62,7 +62,7 @@ Mistakes here can lock the owner out of `sudo`.
 | `tools/install`, `tools/uninstall` | – | Behind `make install` / `make uninstall`. `--root DIR` for a fake root. Install puts `fido` last; uninstall refuses while anything includes `fido`, then removes it first. Both back up to `/var/backups/security-fido/`. |
 | `tools/help` | – | Formats `make help` from the `## ` comments: fits the terminal (max 80 columns), colour only on a TTY. |
 | `tools/enroll` | – | Behind `make enroll`: adds one `pamu2fcfg` credential for a user to `/etc/u2f_mappings`. Strict input, refuses duplicates, backs up, atomic replace. `--root DIR` for tests. |
-| `tools/doctor` | – | Read-only health check behind `make doctor`. `DOCTOR_ROOT` fakes `/` for tests. |
+| `tools/doctor` | – | Read-only health check behind `make doctor` (which runs it through sudo when it can, to read root-only files). `DOCTOR_ROOT` fakes `/` for tests. |
 | `yubikey-touch/` | `usr/` tree | Disabled by the owner; kept for possible future use. Do not delete, extend, or wire into `make`. |
 | `.pkg/packages/core-sec/` | – | Draft Debian package metadata. Deferred: leave until the end. |
 
@@ -95,7 +95,8 @@ Run `make help` to see what exists. See `docs/MAKEFILE.md`.
 
 ```sh
 make test     # all offline tests (read-only)
-make doctor   # read-only check of the machine it runs on
+make doctor SUDO=   # read-only check of this machine; SUDO= because make
+                    # doctor otherwise calls sudo, which agents never do
 sh -n fido-prompt tools/doctor tools/install tools/uninstall
 python3 tests/test_gate.py        # mocked FIDO detection, real PTY
 python3 tests/test_fido_auth.py   # Go fido-auth on a real PTY, mocks (no root)

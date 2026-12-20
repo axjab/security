@@ -51,10 +51,23 @@ shell: ## Open a throwaway Debian 13 shell (RUN_AS=root for root; password: test
 	code=$$?; [ $$code -lt 125 ] || exit $$code
 
 .PHONY: doctor
-doctor: ## Check this machine's FIDO sudo setup (read-only; V=1 for every check)
+doctor: ## Check this machine's FIDO sudo setup (read-only; uses sudo to read the key list; V=1 for every check)
+	@# Through sudo, so root-only files (the key list) can be read. Doctor
+	@# must work exactly when sudo does not, so: no sudo when already root or
+	@# SUDO= is given; never tried when sudo is locked out (doctor reports
+	@# that); and if sudo -v fails or is declined, run without it.
+	@# sudo -v first: a failed sudo and "doctor found problems" both exit 1.
 	@# Problems are already listed; don't add Make's "Error 1" line.
 	@# Scripts that need the exit code run `sh tools/doctor` directly.
-	@sh tools/doctor $(if $(V),-v) || true
+	@args='$(if $(V),-v )--build-dir $(abspath $(BUILD_DIR))'; \
+	if [ "$$(id -u)" -eq 0 ] || [ -z "$(SUDO)" ]; then \
+		sh tools/doctor $$args; \
+	elif sh tools/doctor --check-lockout 2>/dev/null && $(SUDO) -v; then \
+		$(SUDO) sh tools/doctor $$args; \
+	else \
+		echo '(sudo is not available: checking without it, so root-only files may be hidden)'; \
+		sh tools/doctor $$args; \
+	fi; true
 
 # ROOT=DIR works on a fake root instead of /, e.g. `make install SUDO= ROOT=/tmp/x`.
 # Only a ROOT typed on the command line counts: Make also turns environment

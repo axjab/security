@@ -17,13 +17,22 @@
 ROOT=${DOCTOR_ROOT:-}
 REPO=$(cd -- "$(dirname -- "$0")/.." && pwd)
 MODE=short
-case ${1:-} in
-    '') ;;
-    -v) MODE=verbose ;;
-    --missing-packages) MODE=packages ;;
-    --check-lockout) MODE=lockout ;;
-    *) echo "usage: $0 [-v | --missing-packages | --check-lockout]" >&2; exit 2 ;;
-esac
+# --build-dir DIR: where make built fido-auth. An argument, because sudo
+# drops environment variables such as BUILD_DIR (make doctor uses sudo).
+usage() {
+    echo "usage: $0 [-v | --missing-packages | --check-lockout] [--build-dir DIR]" >&2
+    exit 2
+}
+while [ $# -gt 0 ]; do
+    case $1 in
+        -v) MODE=verbose ;;
+        --missing-packages) MODE=packages ;;
+        --check-lockout) MODE=lockout ;;
+        --build-dir) [ $# -ge 2 ] || usage; BUILD_DIR=$2; shift ;;
+        *) usage ;;
+    esac
+    shift
+done
 
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
     GREEN=$(printf '\033[32m') RED=$(printf '\033[31m')
@@ -51,6 +60,12 @@ problem() {
 }
 
 # warning TEXT [HINT]: works, but probably not what you want.
+# note TEXT: neither a problem nor a warning, just something to know.
+note() {
+    [ "$MODE" = packages ] && return 0
+    printf '· %s\n' "$1"
+}
+
 warning() {
     checks=$((checks + 1)) warnings=$((warnings + 1))
     [ "$MODE" = packages ] && return 0
@@ -453,7 +468,7 @@ check_mappings() {
     # Whoever can write it can register a key of their own, then sudo with it.
     root_only "$file" && ok "$file is root-owned and writable only by root"
     if [ ! -r "$ROOT$file" ]; then
-        warning "$file can only be read by root: run sudo make doctor to list the keys"
+        note "$file is readable by root only: key list skipped (make doctor shows it when sudo works)"
         return
     fi
     # Lines out: "T table line", "W warning", "E problem".
