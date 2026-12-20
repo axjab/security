@@ -640,6 +640,8 @@ check_keys() {
                 }
                 END {
                     if (v != "") line = v
+                    # 0 means the key does not report a firmware version.
+                    if (fw != "" && hex(fw) == 0) fw = ""
                     if (fw != "") {
                         # Yubico packs the firmware version as major.minor.build.
                         if (tolower(vid) == "1050") { n = hex(fw); fw = int(n / 65536) "." int(n / 256) % 256 "." n % 256 }

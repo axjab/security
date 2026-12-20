@@ -551,6 +551,22 @@ for line in 'Connected keys: 2' \
     fi
 done
 printf '%s\n' "$out" > "$tmp/out"
+# A firmware version of 0 means the key doesn't report one: leave it out.
+fw0=$tmp/fido2-token-fw0
+cat > "$fw0" <<'EOF'
+#!/bin/sh
+case $1 in
+    -L) echo '/dev/hidraw8: vendor=0x2ccf, product=0x0854 (HS HyperFIDO)' ;;
+    -I) printf '%s\n' 'version strings: U2F_V2, FIDO_2_0' 'options: rk, up, noclientPin' 'fwversion: 0x0' ;;
+esac
+EOF
+chmod +x "$fw0"
+out=$(DOCTOR_ROOT=$full DOCTOR_FIDO2_TOKEN=$fw0 sh "$DOCTOR" 2>&1)
+if printf '%s\n' "$out" | grep -qxF '                U2F, FIDO 2.0 · no PIN'; then
+    pass 'firmware 0 is left out'
+else
+    fail 'firmware 0 is left out' 'line not found'
+fi
 out=$(DOCTOR_ROOT=$full DOCTOR_FIDO2_TOKEN=/nonexistent sh "$DOCTOR" 2>&1)
 if printf '%s\n' "$out" | grep -qF 'Connected keys: unknown (fido2-token is not installed)'; then
     pass 'no fido2-token: says so'
