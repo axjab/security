@@ -9,6 +9,8 @@
 # key passes the gate, and pam_u2f decides whether it is a registered one.
 
 POLL_INTERVAL=0.25
+U2F_WORKER=/etc/pam.d/fido-worker
+U2F_DEFAULT=/etc/u2f_mappings
 ICON='󰷖 '
 TERMINAL_OPEN=0
 TTY_MODE_ACTIVE=0
@@ -76,6 +78,38 @@ show_wrong_key() {
 show_skipped() {
     show_prompt 'Key skipped'
     printf '\n' >&3
+}
+
+show_not_registered() {
+    clear_prompt
+    printf '\033[38;2;148;163;184m%s No FIDO key registered for %s: using the password (make enroll)\033[0m\n' \
+        "$ICON" "$1" >&3
+}
+
+# user_has_key: true if PAM_USER has a credential in the registered-keys
+# file (the one fido-worker's authfile= names). Without one, pam_u2f can
+# only refuse, which would show a misleading WRONG KEY. Plain sh, no tools.
+# The gate runs as root (seteuid), so it can read a root-only file.
+user_has_key() {
+    user=${PAM_USER:-}
+    [ -n "$user" ] || return 1
+    file=
+    if [ -r "$U2F_WORKER" ]; then
+        set -f    # split words, but never expand * or ? in them
+        while IFS= read -r line; do
+            line=${line%%#*}
+            for word in $line; do
+                case $word in authfile=*) [ -n "$file" ] || file=${word#authfile=} ;; esac
+            done
+        done < "$U2F_WORKER"
+        set +f
+    fi
+    file=${file:-$U2F_DEFAULT}
+    [ -r "$file" ] || return 1
+    while IFS= read -r line; do
+        case $line in "$user":?*) return 0 ;; esac
+    done < "$file"
+    return 1
 }
 
 restore_terminal() {
@@ -152,6 +186,15 @@ gate() {
     check_dependencies || return 1
     select_terminal || return 1
     trap 'on_interrupt' INT TERM HUP
+
+    # Nothing registered for this user: skip FIDO at once (no countdown);
+    # say why only if a key is plugged in, else stay quiet.
+    if ! user_has_key; then
+        if fido_is_ready; then
+            show_not_registered "$PAM_USER"
+        fi
+        return 1
+    fi
 
     if fido_is_ready; then
         # Let the auth helper start its Ctrl+C watcher before showing TOUCH.

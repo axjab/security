@@ -178,6 +178,12 @@ seconds (`fido-prompt 9`). It decides whether trying FIDO makes sense:
   skipped and the password is asked.
 - The timeout must be 1-30; anything else makes the gate exit 1 at once.
 
+- Nothing registered for this user in the registered-keys file (step 7):
+  skip FIDO at once, with no countdown. With a key plugged in it says so:
+  `No FIDO key registered for <user>: using the password (make enroll)`.
+  (Before, pam_u2f was tried anyway and could only refuse: a misleading
+  `WRONG KEY`.)
+
 The gate never authenticates anything. It only decides whether to try.
 
 ### What PAM does when the gate is wrong
