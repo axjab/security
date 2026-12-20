@@ -314,12 +314,25 @@ with no line in it, is refused, so FIDO falls back to the password.
 Register **two keys**: with one, losing it means password only until you
 register a new one.
 
-**Checked:** `make doctor` (section "Registered keys" with `V=1`). It never
-prints the file's contents.
+**Checked:** `make doctor` lists **every record** as a table, in every
+mode, and marks you (`SUDO_USER` under sudo, so `sudo make doctor` means
+you, not root). Public keys are never printed; key handles are shortened:
+
+```
+Registered keys in /etc/u2f_mappings: 2 users, 3 keys
+  i (you)  2 keys  es256  +presence      vQ8xZ2…E5fG
+                   es256  +presence      Hj6KlM…89ab
+  alice    1 key   eddsa  +presence+pin  Zz9yXw…3gFe
+! Only 1 key registered for alice: register a backup key
+```
+
+If the file is readable by root only (a sensible mode, `pam_u2f` runs as
+root), plain `make doctor` says so; `sudo make doctor` shows the table.
 
 | Check | Message |
 |---|---|
 | Exists | `✗ … does not exist: no keys registered, FIDO always falls back to the password` |
 | Root-only | `✗ … is writable by non-root` (or not owned by root) |
-| Keys for you | `✓ 2 keys registered for you`, `! Only 1 key registered …: register a backup key`, or `✗ No key registered for you …` |
-
+| Any keys at all | `✗ No keys registered in …` |
+| Per user | `! Only 1 key registered for <user>: register a backup key`; `! <user> has 2 lines …: keep one line per user` |
+| You | `! No key registered for <you> (you): FIDO falls back to the password for you` |

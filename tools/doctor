@@ -27,9 +27,9 @@ esac
 
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
     GREEN=$(printf '\033[32m') RED=$(printf '\033[31m')
-    YELLOW=$(printf '\033[33m') RESET=$(printf '\033[0m')
+    YELLOW=$(printf '\033[33m') BOLD=$(printf '\033[1m') RESET=$(printf '\033[0m')
 else
-    GREEN= RED= YELLOW= RESET=
+    GREEN= RED= YELLOW= BOLD= RESET=
 fi
 
 checks=0 problems=0 warnings=0
@@ -435,13 +435,17 @@ fi
 
 # check_mappings: step 7, the registered keys: the file fido-worker's
 # authfile= names (default /etc/u2f_mappings). One line per user:
-# `user:credential:credential...`. The contents are never printed.
-# DOCTOR_USER names the user to look for (default: whoever runs doctor).
+# `user:credential:credential...`, a credential being
+# `keyhandle,publickey,algorithm,flags`. Every record is listed as a table;
+# public keys are never printed, key handles are shortened.
+# "You" (marked in the table) is DOCTOR_USER, else SUDO_USER (so `sudo make
+# doctor` means you, not root), else whoever runs doctor; never root itself.
 check_mappings() {
     file=$(sed 's/#.*//' "$ROOT/etc/pam.d/fido-worker" 2>/dev/null |
         awk '{ for (i = 1; i <= NF; i++) if ($i ~ /^authfile=/) { print substr($i, 10); exit } }')
     file=${file:-/etc/u2f_mappings}
-    user=${DOCTOR_USER:-$(id -un)}
+    you=${DOCTOR_USER:-${SUDO_USER:-$(id -un)}}
+    [ "$you" != root ] || you=
     if [ ! -f "$ROOT$file" ]; then
         problem "$file does not exist: no keys registered, FIDO always falls back to the password"
         return
@@ -449,17 +453,75 @@ check_mappings() {
     # Whoever can write it can register a key of their own, then sudo with it.
     root_only "$file" && ok "$file is root-owned and writable only by root"
     if [ ! -r "$ROOT$file" ]; then
-        warning "$file is not readable by $user: cannot count the registered keys"
+        warning "$file can only be read by root: run sudo make doctor to list the keys"
         return
     fi
-    count=$(awk -F: -v user="$user" '
-        $1 == user { for (i = 2; i <= NF; i++) if ($i != "") n++ }
-        END { print n + 0 }' "$ROOT$file")
-    case $count in
-        0) problem "No key registered for $user in $file: FIDO always falls back to the password" ;;
-        1) warning "Only 1 key registered for $user: register a backup key" ;;
-        *) ok "$count keys registered for $user in $file" ;;
-    esac
+    # Lines out: "T table line", "W warning", "E problem".
+    report=$(awk -F: -v you="$you" -v file="$file" '
+        /^[ \t]*#/ || NF == 0 { next }
+        {
+            user = $1
+            if (!(user in lines)) order[++users] = user
+            lines[user]++
+            for (i = 2; i <= NF; i++) {
+                if ($i == "") continue
+                k = ++keys[user]; total++
+                n = split($i, f, ",")
+                handle = f[1]
+                if (length(handle) > 14)
+                    handle = substr(handle, 1, 6) "…" substr(handle, length(handle) - 3)
+                alg[user, k] = n >= 3 && f[3] != "" ? f[3] : "-"
+                flags[user, k] = n >= 4 && f[4] != "" ? f[4] : "-"
+                hnd[user, k] = handle
+                if (length(alg[user, k]) > aw) aw = length(alg[user, k])
+                if (length(flags[user, k]) > fw) fw = length(flags[user, k])
+            }
+        }
+        END {
+            if (total == 0) {
+                print "E No keys registered in " file ": FIDO always falls back to the password"
+                exit
+            }
+            for (u = 1; u <= users; u++) {
+                name = order[u]
+                shown[name] = name (name == you ? " (you)" : "")
+                if (length(shown[name]) > nw) nw = length(shown[name])
+            }
+            printf "T Registered keys in %s: %d user%s, %d key%s\n", file,
+                users, users == 1 ? "" : "s", total, total == 1 ? "" : "s"
+            first = "  %-" nw "s  %-6s  "
+            cred = "%-" aw "s  %-" fw "s  %s\n"
+            for (u = 1; u <= users; u++) {
+                name = order[u]; c = keys[name] + 0
+                count = c " key" (c == 1 ? " " : "s")
+                if (c == 0) printf "T " first "\n", shown[name], count
+                for (k = 1; k <= c; k++) {
+                    if (k == 1) printf "T " first, shown[name], count
+                    else printf "T %" (nw + 12) "s", ""
+                    printf cred, alg[name, k], flags[name, k], hnd[name, k]
+                }
+            }
+            for (u = 1; u <= users; u++) {
+                name = order[u]; c = keys[name] + 0
+                if (lines[name] > 1)
+                    print "W " name " has " lines[name] " lines in " file ": keep one line per user"
+                if (c == 1) print "W Only 1 key registered for " name ": register a backup key"
+                if (c == 0) print "W No key registered for " name " (an empty line in " file ")"
+            }
+            if (you != "" && !(you in lines))
+                print "W No key registered for " you " (you): FIDO falls back to the password for you"
+        }' "$ROOT$file")
+    while IFS= read -r line; do
+        case $line in
+            T\ Registered*) printf '%s%s%s\n' "$BOLD" "${line#T }" "$RESET" ;;
+            T\ *) printf '%s\n' "${line#T }" | sed "s/ (you)/ $GREEN(you)$RESET/" ;;
+            W\ *) warning "${line#W }" ;;
+            E\ *) problem "${line#E }" ;;
+        esac
+    done <<EOF
+$report
+EOF
+    case $report in *'T Registered'*) checks=$((checks + 1)) ;; esac
 }
 
 check_dependencies

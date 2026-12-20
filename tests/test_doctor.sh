@@ -81,18 +81,23 @@ cp "$built_auth" "$full/usr/local/libexec/fido-auth"
 chmod 0755 "$full/usr/local/libexec/fido-auth"
 cp "$REPO/fido-worker" "$full/etc/pam.d/fido-worker"
 # /etc/u2f_mappings: user:credential:credential (fake, made-up values).
+# A credential is keyhandle,publickey,algorithm,flags.
 DOCTOR_USER=alice
 export DOCTOR_USER
 key1='KH1,PUB1,es256,+presence' key2='KH2,PUB2,es256,+presence'
-printf 'bob:%s\nalice:%s:%s\n' "$key1" "$key1" "$key2" > "$full/etc/u2f_mappings"
-chmod 0644 "$full/etc/u2f_mappings"
+key3='KH3,PUB3,es256,+presence' key4='KH4,PUB4,eddsa,+presence+pin'
+mappings_ok() {
+    printf 'alice:%s:%s\nbob:%s:%s\n' "$key1" "$key2" "$key3" "$key4" > "$full/etc/u2f_mappings"
+    chmod 0644 "$full/etc/u2f_mappings"
+}
+mappings_ok
 
 check 'complete system passes' 0 '✓ FIDO sudo setup looks good (' "$full"
 out=$(DOCTOR_ROOT=$full sh "$DOCTOR")
-if [ "$(printf '%s\n' "$out" | wc -l)" -eq 1 ]; then
-    pass 'complete system prints a single line'
+if printf '%s\n' "$out" | grep -q '^[✗!]'; then
+    fail 'complete system shows no problems or warnings' 'found a ✗ or ! line'
 else
-    fail 'complete system prints a single line' 'more than one line'
+    pass 'complete system shows no problems or warnings'
 fi
 if printf '%s' "$out" | grep -q "$(printf '\033')"; then
     fail 'no colour codes when not on a terminal' 'found an escape byte'
@@ -368,37 +373,81 @@ fi
 cp "$REPO/fido-worker" "$worker"
 check 'repo worker options are safe' 0 '✓ /etc/pam.d/fido-worker: pam_u2f options are safe' "$full" -v
 
-# Step 7: /etc/u2f_mappings, the registered keys. Never printed.
+# Step 7: /etc/u2f_mappings, the registered keys. Every record is listed as
+# a table (user, key count, algorithm, flags, short key handle); public
+# keys are never printed.
 maps=$full/etc/u2f_mappings
-check 'two keys registered' 0 '✓ 2 keys registered for alice in /etc/u2f_mappings' "$full" -v
-out=$(DOCTOR_ROOT=$full sh "$DOCTOR" -v 2>&1)
-if printf '%s\n' "$out" | grep -qF 'PUB1'; then
-    fail 'key material is never printed' 'found PUB1 in the output'
-else
-    pass 'key material is never printed'
-fi
+mappings_ok
+check 'table header' 0 'Registered keys in /etc/u2f_mappings: 2 users, 4 keys' "$full"
+check 'first user row, marked as you' 0 '  alice (you)  2 keys  es256  +presence      KH1' "$full"
+check 'second key of the first user' 0 '                       es256  +presence      KH2' "$full"
+check 'another user is listed too' 0 '  bob          2 keys  es256  +presence      KH3' "$full"
+check 'flags of the last key' 0 '                       eddsa  +presence+pin  KH4' "$full"
+check 'table shows in verbose mode too' 0 '  bob          2 keys' "$full" -v
+for mode in '' -v; do
+    out=$(DOCTOR_ROOT=$full sh "$DOCTOR" $mode 2>&1)
+    if printf '%s\n' "$out" | grep -q 'PUB'; then
+        fail "public keys are never printed ${mode:-default}" 'found PUB in the output'
+    else
+        pass "public keys are never printed ${mode:-default}"
+    fi
+done
 check 'mappings root-only OK' 0 '✓ /etc/u2f_mappings is root-owned and writable only by root' "$full" -v
-printf 'alice:%s\n' "$key1" > "$maps"
-check 'one key: register a backup' 0 \
-    '! Only 1 key registered for alice: register a backup key' "$full"
-printf 'bob:%s\n' "$key1" > "$maps"
-check 'no key for this user fails' 1 \
-    '✗ No key registered for alice in /etc/u2f_mappings: FIDO always falls back to the password' "$full"
-printf '%s\n' '# alice:x' "  alice:$key1:$key2" > "$maps"
-check 'commented-out entry does not count' 1 \
-    '✗ No key registered for alice in /etc/u2f_mappings' "$full"
+
+long='abcdefghijklmnopqrstuvwxyz0123,LONGPUBLICKEY,es256,+presence'
+printf 'alice:%s:%s\n' "$long" "$key2" > "$maps"
+check 'long key handles are shortened' 0 '  alice (you)  2 keys  es256  +presence  abcdef…0123' "$full"
+
+printf 'alice:%s:%s\nbob:%s\n' "$key1" "$key2" "$key3" > "$maps"
+check 'a user with one key: register a backup' 0 \
+    '! Only 1 key registered for bob: register a backup key' "$full"
+check 'one-key row' 0 '  bob          1 key   es256  +presence  KH3' "$full"
+
+mappings_ok
+out=$(DOCTOR_ROOT=$full DOCTOR_USER=carol sh "$DOCTOR" 2>&1); code=$?
+if [ "$code" -eq 0 ] &&
+   printf '%s\n' "$out" | grep -qF '! No key registered for carol (you): FIDO falls back to the password for you'; then
+    pass 'you without a key: a warning'
+else
+    fail 'you without a key: a warning' "exit $code"
+fi
+out=$(env -u DOCTOR_USER DOCTOR_ROOT=$full SUDO_USER=bob sh "$DOCTOR" 2>&1)
+if printf '%s\n' "$out" | grep -qF '  bob (you)'; then
+    pass 'under sudo, you is SUDO_USER, not root'
+else
+    fail 'under sudo, you is SUDO_USER, not root' 'no "bob (you)" row'
+fi
+out=$(DOCTOR_ROOT=$full DOCTOR_USER=root sh "$DOCTOR" 2>&1)
+if printf '%s\n' "$out" | grep -qF 'for root'; then
+    fail 'root itself is not expected to have keys' 'mentions root'
+else
+    pass 'root itself is not expected to have keys'
+fi
+
+printf 'alice:%s\nbob:%s:%s\nalice:%s\n' "$key1" "$key3" "$key4" "$key2" > "$maps"
+check 'duplicate user lines warn' 0 \
+    '! alice has 2 lines in /etc/u2f_mappings: keep one line per user' "$full"
+
+printf '%s\n' '# alice:x' '' > "$maps"
+check 'only comments: no keys at all fails' 1 \
+    '✗ No keys registered in /etc/u2f_mappings: FIDO always falls back to the password' "$full"
 rm "$maps"
 check 'missing mappings file fails' 1 \
     '✗ /etc/u2f_mappings does not exist: no keys registered, FIDO always falls back to the password' "$full"
-printf 'alice:%s:%s\n' "$key1" "$key2" > "$maps"
+mappings_ok
 chmod 0666 "$maps"
-check 'writable mappings fails' 1 \
-    '✗ /etc/u2f_mappings is writable by non-root' "$full"
+check 'writable mappings fails' 1 '✗ /etc/u2f_mappings is writable by non-root' "$full"
 chmod 0644 "$maps"
+if [ "$(id -u)" -ne 0 ]; then
+    chmod 000 "$maps"
+    check 'root-only file: says to use sudo' 0 \
+        '! /etc/u2f_mappings can only be read by root: run sudo make doctor to list the keys' "$full"
+    chmod 0644 "$maps"
+fi
 sed 's|authfile=/etc/u2f_mappings|authfile=/etc/fido/keys|' "$REPO/fido-worker" > "$worker"
 mkdir -p "$full/etc/fido" && cp "$maps" "$full/etc/fido/keys"
-check 'the authfile named by the worker is the one checked' 1 \
-    '✓ 2 keys registered for alice in /etc/fido/keys' "$full" -v
+check 'the authfile named by the worker is the one listed' 1 \
+    'Registered keys in /etc/fido/keys: 2 users, 4 keys' "$full"
 cp "$REPO/fido-worker" "$worker"
 rm -r "$full/etc/fido"
 
