@@ -32,18 +32,8 @@ build: ## Build the Go fido-auth into build/ (needs go; nothing is installed)
 		-ldflags='-s -w' -o "$(BUILD_DIR)/fido-auth" ./cmd/fido-auth
 	@echo "Built $(BUILD_DIR)/fido-auth"
 
-# SUDO can be overridden, e.g. `make deps SUDO=echo` to only show the command.
+# SUDO can be overridden, e.g. `make install SUDO=echo` to only show the commands.
 SUDO ?= sudo
-
-.PHONY: deps
-deps: ## Install missing Debian packages (uses sudo; asks before installing)
-	@pkgs=$$(sh tools/doctor --missing-packages) || exit 1; \
-	if [ -z "$$pkgs" ]; then \
-		echo "All dependencies installed; nothing to do."; \
-	else \
-		echo "Missing: $$pkgs"; \
-		$(SUDO) apt-get install $$pkgs; \
-	fi
 
 # Disposable test container. ENGINE=podman also works; RUN_AS=root for a root shell.
 ENGINE ?= docker
@@ -72,7 +62,21 @@ doctor: ## Check this machine's FIDO sudo setup (read-only; V=1 for every check)
 FAKE_ROOT := $(if $(filter command line,$(origin ROOT)),$(ROOT))
 
 .PHONY: install
-install: ## Install the FIDO PAM files (uses sudo; never edits /etc/pam.d/sudo)
+install: ## Install missing packages, then the FIDO PAM files (uses sudo; never edits /etc/pam.d/sudo)
+	@# 1. Packages: only the ones doctor reports missing; apt asks first.
+	@#    Skipped for a fake root: packages are system-wide.
+	@if [ -n "$(FAKE_ROOT)" ]; then \
+		echo "Dependencies: skipped (fake root)"; \
+	else \
+		pkgs=$$(sh tools/doctor --missing-packages) || exit 1; \
+		if [ -z "$$pkgs" ]; then \
+			echo "Dependencies: all installed"; \
+		else \
+			echo "Dependencies: installing $$pkgs"; \
+			$(SUDO) apt-get install $$pkgs || exit 1; \
+		fi; \
+	fi
+	@# 2. The files. Not reached if apt-get failed or was declined.
 	@$(SUDO) sh tools/install $(if $(FAKE_ROOT),--root "$(FAKE_ROOT)")
 
 .PHONY: uninstall

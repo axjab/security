@@ -6,8 +6,9 @@
 FROM debian:trixie-slim
 
 # Only what is needed to run make and the tests. FIDO dependencies are left
-# out on purpose so `make doctor` and `make deps` can be tried for real.
-# Package lists are kept so `make deps` can install without `apt-get update`.
+# out on purpose so `make doctor` and `make install` can be tried for real.
+# Package lists are kept so `make install` can install them without
+# `apt-get update`.
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         sudo make python3 \

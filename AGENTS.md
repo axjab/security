@@ -13,11 +13,12 @@ touch-notification service. Target: Debian 13.
 
 Mistakes here can lock the owner out of `sudo`.
 
-- Never run `make deps` (it calls `sudo apt-get`) except with `SUDO=echo`,
-  which only prints the command. Same for any future target that uses sudo.
 - Never run `make install` or `make uninstall` (or `tools/install`,
   `tools/uninstall`) except on a fake root: `make install SUDO= ROOT=<temp
-  dir>`, or `--root <temp dir>`. Dry runs with `make -n` are fine.
+  dir>`, or `--root <temp dir>`; or with `SUDO='echo ...'`, which only prints
+  the sudo commands (`make install` calls `sudo apt-get` and `sudo
+  tools/install`). Dry runs with `make -n` are fine. Same for any future
+  target that uses sudo.
   Inside the `make container` shell these rules are relaxed: it is
   disposable, so sudo targets may be run there. Never on the host.
 - Never run `yubikey-touch/install.sh`, `sudo`, `ykman`,

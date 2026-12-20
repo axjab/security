@@ -7,7 +7,7 @@
 # Usage: doctor                     problems only, then one summary line
 #        doctor -v                  every check, grouped by step
 #        doctor --missing-packages  only print missing Debian packages
-#                                   (one line, may be empty; used by make deps)
+#                                   (one line, may be empty; used by make install)
 # Exit: 0 if no problems (warnings allowed), 1 otherwise.
 
 ROOT=${DOCTOR_ROOT:-}
@@ -126,7 +126,7 @@ check_dependencies() {
     if [ -n "$missing_packages" ]; then
         problems=$((problems + 1))
         [ "$MODE" = packages ] && return
-        printf '%s✗%s Missing packages:%s\n    fix: make deps\n' \
+        printf '%s✗%s Missing packages:%s\n    fix: make install (installs missing packages first)\n' \
             "$RED" "$RESET" "$missing_packages"
     fi
 }
