@@ -45,11 +45,31 @@ problem() {
     [ -z "${2:-}" ] || printf '    %s\n' "$2"
 }
 
-# warning TEXT: works, but probably not what you want.
+# warning TEXT [HINT]: works, but probably not what you want.
 warning() {
     checks=$((checks + 1)) warnings=$((warnings + 1))
     [ "$MODE" = packages ] && return 0
     printf '%s!%s %s\n' "$YELLOW" "$RESET" "$1"
+    [ -z "${2:-}" ] || printf '    %s\n' "$2"
+}
+
+# without_comments FILE: FILE minus whole-line comments and blank lines.
+# The #! line stays. Trailing comments stay too: in a shell script a `#`
+# mid-line can be code, so ignoring it could hide a real change.
+without_comments() {
+    awk 'NR == 1 && /^#!/ { print; next } /^[ \t]*(#|$)/ { next } { print }' "$1"
+}
+
+# compare_copy INSTALLED REPO_FILE NAME: ok if identical, warning if only
+# comments differ, problem otherwise. NAME starts the message.
+compare_copy() {
+    if cmp -s "$ROOT$1" "$2"; then
+        ok "$3 matches the repo"
+    elif [ "$(without_comments "$ROOT$1")" = "$(without_comments "$2")" ]; then
+        warning "$3 differs from the repo in comments only" "see: diff $2 $1"
+    else
+        problem "$3 differs from the repo" "see: diff $2 $1"
+    fi
 }
 
 first_section=1
@@ -247,11 +267,7 @@ check_fido_service() {
     done <<EOF
 $results
 EOF
-    if cmp -s "$ROOT$file" "$REPO/fido"; then
-        ok "$file matches the repo"
-    else
-        problem "$file differs from the repo" "see: diff $REPO/fido $file"
-    fi
+    compare_copy "$file" "$REPO/fido" "$file"
 }
 
 # root_only PATH: problem unless PATH is owned by root and not group/other
@@ -280,11 +296,7 @@ check_gate() {
         ok "Gate installed: $file"
         root_only /usr/local/libexec && root_only "$file" &&
             ok 'Gate is root-owned and writable only by root'
-        if cmp -s "$ROOT$file" "$REPO/fido-prompt"; then
-            ok 'Gate matches the repo'
-        else
-            problem 'The gate differs from the repo' "see: diff $REPO/fido-prompt $file"
-        fi
+        compare_copy "$file" "$REPO/fido-prompt" 'The gate'
     fi
     # The timeout is the argument after fido-prompt in /etc/pam.d/fido.
     [ -f "$ROOT/etc/pam.d/fido" ] || return

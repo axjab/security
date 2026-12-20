@@ -175,6 +175,16 @@ bad 'non-auth rule fails' 'rule 2 is not an auth rule' \
 sed 's/default=1/default=ignore/' "$REPO/fido" > "$fido"
 check 'edited fido differs from repo' 1 '✗ /etc/pam.d/fido differs from the repo' "$full"
 check 'difference shows the diff command' 1 "    see: diff $REPO/fido /etc/pam.d/fido" "$full"
+# Whole-line comments and blank lines don't change behaviour: warn only.
+{ cat "$REPO/fido"; printf '\n# sudo --> pam.d/sudo\n#   local note\n'; } > "$fido"
+check 'fido with extra comment lines only warns' 0 \
+    '! /etc/pam.d/fido differs from the repo in comments only' "$full"
+check 'comment-only difference still shows the diff command' 0 \
+    "    see: diff $REPO/fido /etc/pam.d/fido" "$full"
+# A trailing comment on a rule line is not ignored (conservative).
+sed 's|fido-prompt 9|fido-prompt 9 # note|' "$REPO/fido" > "$fido"
+check 'trailing comment on a rule still counts as a difference' 1 \
+    '✗ /etc/pam.d/fido differs from the repo' "$full"
 cp "$REPO/fido" "$fido"
 
 # Step 4: the gate, /usr/local/libexec/fido-prompt. It runs as root on
@@ -184,7 +194,7 @@ gate=$full/usr/local/libexec/fido-prompt
 libexec=$full/usr/local/libexec
 check 'installed gate is OK' 0 '✓ Gate installed: /usr/local/libexec/fido-prompt' "$full" -v
 check 'gate owner and mode OK' 0 '✓ Gate is root-owned and writable only by root' "$full" -v
-check 'gate matches repo' 0 '✓ Gate matches the repo' "$full" -v
+check 'gate matches repo' 0 '✓ The gate matches the repo' "$full" -v
 check 'gate timeout from fido is OK' 0 '✓ Gate timeout: 9 seconds' "$full" -v
 
 not_installed='✗ The gate (/usr/local/libexec/fido-prompt) is not installed: FIDO is skipped, the password still works'
@@ -217,8 +227,15 @@ else
     fi
 fi
 
-printf '\n# local edit\n' >> "$gate"
+printf '\ntrue\n' >> "$gate"
 check 'edited gate differs from repo' 1 '✗ The gate differs from the repo' "$full"
+cp "$REPO/fido-prompt" "$gate"
+printf '\n# local edit\n' >> "$gate"
+check 'gate with an extra comment line only warns' 0 \
+    '! The gate differs from the repo in comments only' "$full"
+cp "$REPO/fido-prompt" "$gate"
+sed '1s|.*|#!/bin/bash|' "$REPO/fido-prompt" > "$gate"
+check 'a changed #! line is a real difference' 1 '✗ The gate differs from the repo' "$full"
 cp "$REPO/fido-prompt" "$gate"
 
 sed 's|fido-prompt 9|fido-prompt 31|' "$REPO/fido" > "$fido"

@@ -137,7 +137,7 @@ a real-libpam test of the repo's `fido` file.)
 |---|---|
 | Exists | `✗ … is not installed`, or `✗ … is missing, but sudo includes it: sudo is BROKEN` |
 | Rules | `✗ /etc/pam.d/fido: rule N …`: a non-`auth` rule, `sufficient` or `pam_permit` (success without a key), or a jump past the last rule (`DANGEROUS`) |
-| Same as the repo | `✗ … differs from the repo`, with the `diff` command to see how |
+| Same as the repo | `✗ … differs from the repo`, with the `diff` command to see how. If only whole-line comments or blank lines differ: `! … in comments only` (a warning). |
 
 ## 4. The gate: `/usr/local/libexec/fido-prompt`
 
@@ -168,7 +168,7 @@ anyone who can modify the file, or its directory, can run code as root.
 |---|---|
 | Installed and executable | `✗ The gate (…) is not installed: FIDO is skipped, the password still works` |
 | Root-only | `✗ /usr/local/libexec … is not owned by root` or `… is writable by non-root` (the gate and its directory) |
-| Same as the repo | `✗ The gate differs from the repo`, with the `diff` command |
+| Same as the repo | `✗ The gate differs from the repo`, with the `diff` command; `!` if only whole-line comments or blank lines differ (the `#!` line always counts) |
 | Timeout 1-30 | `✗ Gate timeout … in /etc/pam.d/fido …: FIDO is always skipped` |
 
 **Known limitation (fix #1, next):** the gate only accepts Yubico devices
