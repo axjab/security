@@ -142,3 +142,24 @@ hello: ## Say hello
 ```
 
 It then appears in `make help` automatically.
+
+## `install` and `uninstall`
+
+```sh
+make install                    # sudo sh tools/install
+make uninstall                  # sudo sh tools/uninstall
+make install SUDO= ROOT=/tmp/x  # into a fake root, no sudo (tests do this)
+```
+
+- `install` copies `fido-worker`, `fido-prompt`, `fido-auth` and, last,
+  `fido` into place. Each file is written as `.NAME.new` and then renamed,
+  so `/etc/pam.d/fido` is never missing (a missing `fido` locks sudo; see
+  docs/FLOW.md, step 3). It does **not** add `@include fido` to
+  `/etc/pam.d/sudo`: do that by hand, with a root shell open.
+- `uninstall` refuses, changing nothing, while any file in `/etc/pam.d`
+  still includes `fido`. Remove that line first. Then it removes `fido`
+  first and the other three after.
+- Both copy every file they overwrite or remove to
+  `/var/backups/security-fido/<time>-<pid>/` and print that path.
+- `ROOT` is passed as `--root DIR`, not as an environment variable, because
+  sudo resets the environment.

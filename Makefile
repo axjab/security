@@ -53,3 +53,12 @@ doctor: ## Check this machine's FIDO sudo setup (read-only; V=1 for every check)
 	@# Problems are already listed; don't add Make's "Error 1" line.
 	@# Scripts that need the exit code run `sh tools/doctor` directly.
 	@sh tools/doctor $(if $(V),-v) || true
+
+# ROOT=DIR works on a fake root instead of /, e.g. `make install SUDO= ROOT=/tmp/x`.
+.PHONY: install
+install: ## Install the FIDO PAM files (uses sudo; never edits /etc/pam.d/sudo)
+	@$(SUDO) sh tools/install $(if $(ROOT),--root "$(ROOT)")
+
+.PHONY: uninstall
+uninstall: ## Remove the FIDO PAM files (uses sudo; refuses while sudo includes fido)
+	@$(SUDO) sh tools/uninstall $(if $(ROOT),--root "$(ROOT)")
