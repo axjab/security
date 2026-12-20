@@ -66,15 +66,15 @@ shell: ## Open a throwaway Debian 13 shell with your FIDO keys (plug them in fir
 		-v "$(CURDIR)":/src:ro $(IMAGE); \
 	code=$$?; case $$code in 125|126|127) exit $$code ;; esac
 
-# DEV=/dev/hidrawN picks a key for make sites when several are plugged in.
+# DEV=/dev/hidrawN picks a key for make hosts when several are plugged in.
 DEV ?=
 
-.PHONY: keys sites
+.PHONY: keys hosts
 keys: ## List the FIDO keys plugged in (read-only)
-	@FIDO2_TOKEN=$(FIDO2_TOKEN) sh tools/sites keys
+	@FIDO2_TOKEN=$(FIDO2_TOKEN) sh tools/hosts keys
 
-sites: ## List the sites with a passkey on the plugged-in key (read-only; asks for the key's PIN; DEV= to pick a key)
-	@FIDO2_TOKEN=$(FIDO2_TOKEN) sh tools/sites sites $(DEV)
+hosts: ## List the hosts with a passkey on the plugged-in key (read-only; asks for the key's PIN; DEV= to pick a key)
+	@FIDO2_TOKEN=$(FIDO2_TOKEN) sh tools/hosts hosts $(DEV)
 
 .PHONY: doctor
 doctor: ## Check this machine's FIDO sudo setup (read-only; uses sudo to read the key list; V=1 for every check)

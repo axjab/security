@@ -1,18 +1,18 @@
 #!/bin/sh
-# List detected FIDO keys, or the sites (relying parties) that have a passkey
+# List detected FIDO keys, or the hosts (relying parties) that have a passkey
 # stored on one. Read-only: only `fido2-token -L` is used. Run via `make keys`
-# and `make sites`.
+# and `make hosts`.
 #
-# Usage: sites keys
-#        sites sites [DEVICE]   (DEVICE needed only when several keys are in)
+# Usage: hosts keys
+#        hosts hosts [DEVICE]   (DEVICE needed only when several keys are in)
 #
-# Listing sites asks for the key's PIN (fido2-token prompts on the terminal).
+# Listing hosts asks for the key's PIN (fido2-token prompts on the terminal).
 set -eu
 # End with an empty line on every exit, so the next prompt stands apart.
 trap 'echo' EXIT
 
 FIDO2_TOKEN=${FIDO2_TOKEN:-/usr/bin/fido2-token}
-usage() { echo "usage: $0 keys | sites [DEVICE]" >&2; exit 2; }
+usage() { echo "usage: $0 keys | hosts [DEVICE]" >&2; exit 2; }
 
 command -v "$FIDO2_TOKEN" >/dev/null 2>&1 || {
     echo 'fido2-token is not installed: run make install first (it installs fido2-tools)' >&2
@@ -23,7 +23,7 @@ keys=$("$FIDO2_TOKEN" -L 2>/dev/null) || keys=
 
 case ${1:-} in
     keys) [ $# -eq 1 ] || usage; printf '%s\n' "$keys"; exit 0 ;;
-    sites) [ $# -le 2 ] || usage ;;
+    hosts) [ $# -le 2 ] || usage ;;
     *) usage ;;
 esac
 
@@ -32,7 +32,7 @@ dev=${2:-}
 if [ -z "$dev" ]; then
     if [ "$(printf '%s\n' "$devs" | wc -l)" -ne 1 ]; then
         echo 'Several FIDO keys are plugged in. Pick one with DEV=, e.g.:' >&2
-        printf '%s\n' "$devs" | sed 's|^|  make sites DEV=|' >&2
+        printf '%s\n' "$devs" | sed 's|^|  make hosts DEV=|' >&2
         exit 1
     fi
     dev=$devs
@@ -42,7 +42,7 @@ elif ! printf '%s\n' "$devs" | grep -qxF -- "$dev"; then
     exit 1
 fi
 
-echo "Sites with a passkey on $dev (enter the key's PIN if asked):"
+echo "Hosts with a passkey on $dev (enter the key's PIN if asked):"
 errors=$(mktemp) || exit 1
 trap 'rm -f "$errors"; echo' EXIT
 if ! rps=$("$FIDO2_TOKEN" -L -r "$dev" 2>"$errors"); then

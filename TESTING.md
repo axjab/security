@@ -17,8 +17,8 @@ Preserve the backup path printed by `make install`.
       installs it if missing.
 - [ ] `fido2-token -L` (read-only) lists the inserted key as `/dev/hidrawN: ...`.
       Any vendor is accepted; `pam_u2f` decides whether it is registered.
-- [ ] `make keys` shows the same key. `make sites` asks for the key's PIN and
-      lists the sites with a passkey on it (or says there are none); with two
+- [ ] `make keys` shows the same key. `make hosts` asks for the key's PIN and
+      lists the hosts with a passkey on it (or says there are none); with two
       keys in, it asks for `DEV=` instead.
 - [ ] Review `fido`, `fido-worker`, `fido-prompt`, and `cmd/fido-auth/main.go`.
 - [ ] Test with a separate `sudo -k; sudo -v` for every scenario, so an existing
