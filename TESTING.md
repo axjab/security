@@ -10,10 +10,10 @@ Preserve the backup path printed by `install.sh`.
 
 - [ ] Both YubiKeys are enrolled for the **current host** and mapped to the
       correct local username in `/etc/u2f_mappings`.
-- [ ] Dependencies installed: `libpam-u2f`, `usbutils`, `fido2-tools`,
-      `pamtester`, and `python3` (plus the standard core utilities).
-- [ ] `fido2-token -L` (read-only) enumerates the inserted YubiKey as
-      `vendor=0x1050` and `/dev/hidrawN`.
+- [ ] Dependencies installed (`make doctor` shows none missing): `libpam-u2f`,
+      `fido2-tools`, `pamtester`, and `python3` (plus the standard core utilities).
+- [ ] `fido2-token -L` (read-only) lists the inserted key as `/dev/hidrawN: ...`.
+      Any vendor is accepted; `pam_u2f` decides whether it is registered.
 - [ ] Review `fido`, `fido-worker`, `fido-prompt`, and `fido-auth` on disk.
 - [ ] Test with a separate `sudo -k; sudo -v` for every scenario, so an existing
       sudo timestamp cannot conceal authentication failures.
@@ -29,6 +29,8 @@ Preserve the backup path printed by `install.sh`.
       countdown. Both should succeed independently.
 - [ ] **Unregistered key**: touch if requested; red `WRONG KEY`; Linux password
       fallback; incorrect Linux password must not grant access.
+- [ ] **Other vendor's FIDO key** (if you have one, not registered): the gate
+      shows `TOUCH THE KEY`; touch; red `WRONG KEY`; Linux password fallback.
 - [ ] **No key**: countdown expires; no false `WRONG KEY`; Linux password
       fallback; password must succeed when correct.
 - [ ] **Ctrl+C during countdown**: `Key skipped`; immediate Linux password
@@ -77,6 +79,7 @@ Do not edit `common-auth` or remove other existing recovery rules.
 **Limitations:** This implementation is for touch-only keys; the isolated
 `pamtester` worker has no interactive PIN conversation. A wrong-key notice
 can reflect any FIDO verification failure, not just an unregistered key.
-FIDO enumeration confirms a Yubico HID interface, not its authorization.
+FIDO enumeration confirms a FIDO HID interface (any vendor), not its
+authorization.
 The initial, newly-inserted USB readiness race is mitigated with repeated
 FIDO enumeration; real hardware is required to verify elimination.

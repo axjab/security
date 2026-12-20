@@ -5,10 +5,10 @@
 # Gate returns 0 to try FIDO; otherwise PAM skips FIDO and uses password.
 # Notices are display-only; the auth helper invokes them after PAM results.
 # Never treat presence detection or a notice's exit status as authentication.
-# Yubico USB presence is not proof of an enrolled credential.
+# A listed FIDO device is not proof of an enrolled credential: any FIDO
+# key passes the gate, and pam_u2f decides whether it is a registered one.
 
 POLL_INTERVAL=0.25
-YUBICO_VENDOR=1050
 ICON='󰷖 '
 TERMINAL_OPEN=0
 TTY_MODE_ACTIVE=0
@@ -22,7 +22,7 @@ check_timeout() {
 }
 
 check_dependencies() {
-    [ -x /usr/bin/lsusb ] && [ -x /usr/bin/sleep ] &&
+    [ -x /usr/bin/sleep ] &&
         [ -x /usr/bin/stty ] && [ -x /usr/bin/dd ] &&
         [ -x /usr/bin/fido2-token ] && [ -x /usr/bin/timeout ] &&
         [ -x /usr/bin/grep ]
@@ -42,16 +42,11 @@ select_terminal() {
     TERMINAL_OPEN=1
 }
 
-key_is_inserted() {
-    /usr/bin/lsusb -d "${YUBICO_VENDOR}:" >/dev/null 2>&1
-}
-
 fido_is_ready() {
-    # USB presence can precede the creation of a usable FIDO hidraw device.
+    # Any FIDO key, from any vendor, listed as a hidraw device.
     # -L only enumerates devices; it does not change their credentials.
     devices=$(/usr/bin/timeout 2 /usr/bin/fido2-token -L 2>/dev/null) || return 1
-    # Require the enumerated FIDO interface itself to belong to Yubico.
-    printf '%s\n' "$devices" | /usr/bin/grep -Eq '^/dev/hidraw[0-9]+: vendor=0x1050,'
+    printf '%s\n' "$devices" | /usr/bin/grep -Eq '^/dev/hidraw[0-9]+: '
 }
 
 clear_prompt() {
@@ -133,7 +128,7 @@ wait_for_key() {
             restore_terminal
             return 130
         fi
-        if key_is_inserted && fido_is_ready; then
+        if fido_is_ready; then
             ready_ticks=$((ready_ticks + 1))
             # Allow hidraw/udev state to stabilize before pam-u2f is invoked.
             if [ "$ready_ticks" -ge 3 ]; then
@@ -158,7 +153,7 @@ gate() {
     select_terminal || return 1
     trap 'on_interrupt' INT TERM HUP
 
-    if key_is_inserted && fido_is_ready; then
+    if fido_is_ready; then
         # Let the auth helper start its Ctrl+C watcher before showing TOUCH.
         clear_prompt
         return 0

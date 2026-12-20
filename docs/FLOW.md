@@ -171,5 +171,7 @@ anyone who can modify the file, or its directory, can run code as root.
 | Same as the repo | `✗ The gate differs from the repo`, with the `diff` command; `!` if only whole-line comments or blank lines differ (the `#!` line always counts) |
 | Timeout 1-30 | `✗ Gate timeout … in /etc/pam.d/fido …: FIDO is always skipped` |
 
-**Known limitation (fix #1, next):** the gate only accepts Yubico devices
-(USB vendor `1050`). Other FIDO keys are always skipped.
+**Any FIDO key** passes the gate, from any vendor: it asks `fido2-token -L`
+for a `/dev/hidrawN:` device. Until 2026-12-20 it only accepted Yubico
+(USB vendor `1050`, checked with `lsusb`). Passing the gate proves nothing:
+`pam_u2f` (step 5) decides whether the key is a registered one.

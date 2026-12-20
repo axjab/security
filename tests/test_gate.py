@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline insertion-gate tests, mocked USB/FIDO detection, real pseudo-terminal."""
+"""Offline insertion-gate tests, mocked FIDO detection, real pseudo-terminal."""
 import os
 import pathlib
 import pty
@@ -11,6 +11,8 @@ import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 NEVER = None  # device never appears during the scenario
+YUBIKEY = '/dev/hidraw5: vendor=0x1050, product=0x0407 (Yubico YubiKey OTP+FIDO+CCID)'
+FEITIAN = '/dev/hidraw3: vendor=0x096e, product=0x0858 (FT ePass FIDO)'
 
 
 def wait_for_raw_mode(slave, proc, name):
@@ -25,23 +27,21 @@ def wait_for_raw_mode(slave, proc, name):
         time.sleep(.005)
 
 
-def scenario(name, key_delay, ready_delay, expected, interrupt=False, timeout=9):
+def scenario(name, ready_delay, expected, interrupt=False, timeout=9,
+             device=YUBIKEY):
+    """Run the gate; `fido2-token -L` lists `device` from `ready_delay` on."""
     with tempfile.TemporaryDirectory(prefix='fido-gate-test-') as td:
         d = pathlib.Path(td)
-        key_flag, ready_flag = d / 'key-present', d / 'fido-ready'
-        # sh mocks using only the test builtin: no interpreter start-up per
+        ready_flag = d / 'fido-ready'
+        # sh mock using only the test builtin: no interpreter start-up per
         # poll, and device state is set by the test, not by wall-clock time.
-        lsusb = d / 'lsusb'
-        lsusb.write_text(f'#!/bin/sh\n[ -e "{key_flag}" ]\n')
-        lsusb.chmod(0o755)
         fido = d / 'fido2-token'
         fido.write_text(f'#!/bin/sh\nif [ -e "{ready_flag}" ]; then\n'
-                        '    echo "/dev/hidraw5: vendor=0x1050, product=0x0407 (Yubico)"\n'
+                        f"    echo '{device}'\n"
                         'fi\n')
         fido.chmod(0o755)
         gate = d / 'fido-prompt'
         gate.write_text((ROOT / 'fido-prompt').read_text()
-                        .replace('/usr/bin/lsusb', str(lsusb))
                         .replace('/usr/bin/fido2-token', str(fido))
                         .replace('POLL_INTERVAL=0.25', 'POLL_INTERVAL=0.02'))
         gate.chmod(0o755)
@@ -50,11 +50,10 @@ def scenario(name, key_delay, ready_delay, expected, interrupt=False, timeout=9)
         env = os.environ.copy()
         env.update(PAM_TTY=os.ttyname(slave))
         timers = []
-        for delay, flag in ((key_delay, key_flag), (ready_delay, ready_flag)):
-            if delay == 0:
-                flag.touch()
-            elif delay is not NEVER:
-                timers.append(threading.Timer(delay, flag.touch))
+        if ready_delay == 0:
+            ready_flag.touch()
+        elif ready_delay is not NEVER:
+            timers.append(threading.Timer(ready_delay, ready_flag.touch))
         proc = subprocess.Popen((str(gate), str(timeout)), env=env)
         for t in timers:
             t.start()
@@ -80,10 +79,12 @@ def scenario(name, key_delay, ready_delay, expected, interrupt=False, timeout=9)
         print('PASS', name)
 
 
-scenario('preinserted YubiKey detected', 0, 0, 0)
-scenario('hotplug waits for FIDO HID readiness', .08, .25, 0)
+scenario('preinserted YubiKey detected', 0, 0)
+scenario('preinserted non-Yubico FIDO key detected', 0, 0, device=FEITIAN)
+scenario('hotplug waits for FIDO readiness', .25, 0)
 # Fallback scenarios run the full countdown; timeout 2 (8 ticks) still covers
 # the per-second countdown redraw and expiry without paying for 36 ticks.
-scenario('absent key falls back to password', NEVER, NEVER, 1, timeout=2)
-scenario('enumerated USB but missing FIDO HID falls back', .02, NEVER, 1, timeout=2)
-scenario('Ctrl+C during key insertion falls back', NEVER, NEVER, 130, True)
+scenario('absent key falls back to password', NEVER, 1, timeout=2)
+scenario('unrelated fido2-token output is not a key', 0, 1, timeout=2,
+         device='fido2-token: no devices found')
+scenario('Ctrl+C during key insertion falls back', NEVER, 130, True)

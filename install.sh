@@ -18,7 +18,7 @@ for file in fido-prompt fido-auth fido fido-worker; do
         exit 1
     fi
 done
-for bin in /usr/bin/python3 /usr/bin/pamtester /usr/bin/fido2-token /usr/bin/lsusb /usr/bin/timeout /usr/bin/stty /usr/bin/dd /usr/bin/grep /usr/bin/sleep; do
+for bin in /usr/bin/python3 /usr/bin/pamtester /usr/bin/fido2-token /usr/bin/timeout /usr/bin/stty /usr/bin/dd /usr/bin/grep /usr/bin/sleep; do
     if [ ! -x "$bin" ]; then
         printf 'Missing dependency: %s\n' "$bin" >&2
         exit 1
