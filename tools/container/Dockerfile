@@ -2,7 +2,9 @@
 #
 # The user `tester` gets normal password sudo (password: tester), NOT
 # NOPASSWD: a NOPASSWD rule would skip PAM, and FIDO, entirely.
-# No USB keys are visible inside; it tests everything except the key itself.
+# make shell passes the host's FIDO keys in (plug them in first); the
+# entrypoint gives the shell's user access to them, so a real key can be
+# tested: make enroll, make doctor, sudo with FIDO.
 FROM debian:trixie-slim
 
 # What is needed to run make and the tests, the FIDO runtime dependencies
@@ -16,13 +18,14 @@ FROM debian:trixie-slim
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         sudo make python3 hx \
-        libpam-u2f pamtester fido2-tools golang-go \
+        libpam-u2f pamtester fido2-tools pamu2fcfg golang-go \
     && useradd --create-home --shell /bin/bash --groups sudo tester \
     && echo 'tester:tester' | chpasswd
 
-USER tester
+COPY entrypoint /usr/local/sbin/entrypoint
 WORKDIR /src
 # /src is the repo, mounted read-only: build fido-auth somewhere writable.
 # make and doctor both read BUILD_DIR from the environment.
 ENV BUILD_DIR=/tmp/build
-CMD ["bash"]
+# Starts as root to give the user the keys, then becomes RUN_AS (tester).
+ENTRYPOINT ["/usr/local/sbin/entrypoint"]

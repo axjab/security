@@ -58,7 +58,7 @@ Mistakes here can lock the owner out of `sudo`.
 | `cmd/fido-auth/`, `go.mod` | `/usr/local/libexec/fido-auth` (via `make build` → `build/`) | The Go `fido-auth`. `make install` builds and installs it; `tools/install --auth` refuses anything that is not a compiled program. |
 | `TESTING.md` | – | Manual hardware checklist; update when behaviour changes. |
 | `Makefile` | – | Main interface: install, uninstall, test, everything. |
-| `tools/container/` | – | Disposable Debian 13 image behind `make shell`. User `tester`, password sudo (never `NOPASSWD`: it would skip PAM). |
+| `tools/container/` | – | Disposable Debian 13 image behind `make shell`. User `tester`, password sudo (never `NOPASSWD`: it would skip PAM). The host's FIDO keys are always passed in; `entrypoint` (as root) gives `RUN_AS` access to them, then becomes `RUN_AS`. |
 | `tools/install`, `tools/uninstall` | – | Behind `make install` / `make uninstall`. `--root DIR` for a fake root. Install puts `fido` last; uninstall refuses while anything includes `fido`, then removes it first. Both back up to `/var/backups/security-fido/`. |
 | `tools/help` | – | Formats `make help` from the `## ` comments: fits the terminal (max 80 columns), colour only on a TTY. |
 | `tools/enroll` | – | Behind `make enroll`: adds one `pamu2fcfg` credential for a user to `/etc/u2f_mappings`. Strict input, refuses duplicates, backs up, atomic replace. `--root DIR` for tests. |

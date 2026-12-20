@@ -39,14 +39,27 @@ SUDO ?= sudo
 ENGINE ?= docker
 IMAGE  ?= security-fido-test
 RUN_AS ?= tester
+FIDO2_TOKEN ?= fido2-token
 
 .PHONY: shell container
 container: shell  # old name, kept as an alias
-shell: ## Open a throwaway Debian 13 shell (RUN_AS=root for root; password: tester)
+shell: ## Open a throwaway Debian 13 shell with your FIDO keys (plug them in first; RUN_AS=root for root; password: tester)
 	$(ENGINE) build -q -t $(IMAGE) tools/container
+	@# Every FIDO key on the host goes in (--device). The image's entrypoint
+	@# gives RUN_AS access to them, then becomes RUN_AS.
 	@# The shell's exit code is that of your last command; ignore it.
 	@# 125-127 mean the engine itself failed to start the container.
-	$(ENGINE) run --rm -it --hostname fido-test --user $(RUN_AS) \
+	@devs=; \
+	if ! command -v $(FIDO2_TOKEN) >/dev/null 2>&1; then \
+		echo "fido2-token is not installed on this host (make install installs it): no keys in the container"; \
+	else \
+		devs=$$($(FIDO2_TOKEN) -L 2>/dev/null | sed -n 's|^\(/dev/hidraw[0-9]*\):.*|\1|p' | tr '\n' ' '); \
+		devs=$${devs% }; \
+		if [ -n "$$devs" ]; then echo "FIDO keys for the container: $$devs"; \
+		else echo "No FIDO key found on this host: plug it in, then run make shell again"; fi; \
+	fi; \
+	$(ENGINE) run --rm -it --hostname fido-test -e RUN_AS=$(RUN_AS) \
+		$$(for d in $$devs; do printf ' --device %s' "$$d"; done) \
 		-v "$(CURDIR)":/src:ro $(IMAGE); \
 	code=$$?; [ $$code -lt 125 ] || exit $$code
 
