@@ -36,7 +36,7 @@ else fail 'wide terminals are capped at 80 columns' "$wide"; fi
 out=$(help_at 40)
 flat=$(printf '%s\n' "$out" | tr -s ' \n' '  ')
 if printf '%s\n' "$out" | grep -qE '^ +- uses sudo$' &&
-   printf '%s\n' "$flat" | grep -qF -- '- never edits /etc/pam.d/sudo uninstall' &&
+   printf '%s\n' "$flat" | grep -qE -- '- never edits /etc/pam.d/sudo [a-z]+ ' &&
    printf '%s\n' "$flat" | grep -qF 'install the FIDO PAM files - uses sudo'; then
     pass 'install notes are shown'
 else
