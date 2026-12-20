@@ -10,6 +10,12 @@ umask 022
 # Fake-root files belong to us, not root: tell doctor which owner to expect.
 DOCTOR_OWNER_UID=$(id -u)
 export DOCTOR_OWNER_UID
+# Connected keys come from fido2-token; by default a fake one with no keys,
+# so results don't depend on what is plugged into this machine.
+nokeys=$tmp/fido2-token-none
+printf '#!/bin/sh\nexit 0\n' > "$nokeys"; chmod +x "$nokeys"
+DOCTOR_FIDO2_TOKEN=$nokeys
+export DOCTOR_FIDO2_TOKEN
 
 pass() { echo "PASS $1"; }
 fail() {
@@ -498,5 +504,65 @@ check 'the authfile named by the worker is the one listed' 1 \
     'Registered keys in /etc/fido/keys: 2 users, 4 keys' "$full"
 cp "$REPO/fido-worker" "$worker"
 rm -r "$full/etc/fido"
+
+# Information, always shown in plain make doctor: connected keys (with what
+# fido2-token -I reports; no touch needed) and the registered users and keys.
+# It comes first; problems and warnings after it.
+mappings_ok
+cp "$REPO/fido-worker" "$worker"
+check 'no key connected is shown' 0 'Connected keys: none (plug one in to use FIDO)' "$full"
+keys=$tmp/fido2-token-keys
+cat > "$keys" <<'EOF'
+#!/bin/sh
+case $1 in
+    -L) echo '/dev/hidraw3: vendor=0x1050, product=0x0407 (YubiKey 5 NFC)'
+        echo '/dev/hidraw7: vendor=0x096e, product=0x0858 (FT ePass FIDO)' ;;
+    -I) case $2 in
+            /dev/hidraw3) printf '%s\n' 'proto: 0x02' \
+                'version strings: U2F_V2, FIDO_2_0, FIDO_2_1_PRE' \
+                'transport strings: nfc, usb' \
+                'options: rk, up, noplat, clientPin, credentialMgmtPreview' \
+                'fwversion: 0x50403' 'pin retries: 8' ;;
+            *) echo 'fido2-token: fido_dev_open: FIDO_ERR_RX' >&2; exit 1 ;;
+        esac ;;
+esac
+EOF
+chmod +x "$keys"
+out=$(DOCTOR_ROOT=$full DOCTOR_FIDO2_TOKEN=$keys sh "$DOCTOR" 2>&1)
+for line in 'Connected keys: 2' \
+    '  /dev/hidraw3  YubiKey 5 NFC (1050:0407)' \
+    '                U2F, FIDO 2.0, FIDO 2.1 (pre) · firmware 5.4.3 · PIN set · nfc, usb' \
+    '  /dev/hidraw7  FT ePass FIDO (096e:0858)' \
+    '                details unavailable (make doctor reads them through sudo)'; do
+    if printf '%s\n' "$out" | grep -qxF -- "$line"; then
+        pass "connected keys: '$line'"
+    else
+        fail "connected keys: '$line'" 'line not found'
+    fi
+done
+printf '%s\n' "$out" > "$tmp/out"
+out=$(DOCTOR_ROOT=$full DOCTOR_FIDO2_TOKEN=/nonexistent sh "$DOCTOR" 2>&1)
+if printf '%s\n' "$out" | grep -qF 'Connected keys: unknown (fido2-token is not installed)'; then
+    pass 'no fido2-token: says so'
+else
+    fail 'no fido2-token: says so' 'no line'
+fi
+check 'registered keys are listed in plain doctor' 0 'Registered keys in /etc/u2f_mappings: 2 users, 4 keys' "$full"
+rm "$maps"
+check 'no registrations: shown as information' 0 'Registered keys: none yet (make enroll adds one)' "$full"
+mappings_ok
+# Order: information first, findings after it.
+rm "$gate"
+out=$(DOCTOR_ROOT=$full sh "$DOCTOR" 2>&1)
+keys_at=$(printf '%s\n' "$out" | grep -n '^Connected keys' | cut -d: -f1)
+reg_at=$(printf '%s\n' "$out" | grep -n '^Registered keys' | cut -d: -f1)
+prob_at=$(printf '%s\n' "$out" | grep -n '^✗' | head -n 1 | cut -d: -f1)
+if [ -n "$keys_at" ] && [ -n "$reg_at" ] && [ -n "$prob_at" ] &&
+   [ "$keys_at" -lt "$reg_at" ] && [ "$reg_at" -lt "$prob_at" ]; then
+    pass 'information first, then problems'
+else
+    fail 'information first, then problems' "keys $keys_at, registered $reg_at, problem $prob_at"
+fi
+cp "$REPO/fido-prompt" "$gate"; chmod 0755 "$gate"
 
 exit $status

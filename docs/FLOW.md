@@ -5,7 +5,11 @@ step; `make doctor` checks the steps that can be checked without root.
 
 ## Reading `make doctor`
 
-`make doctor` lists only what needs attention, then one summary line:
+`make doctor` always shows two blocks of information first: the **connected
+keys** (device, name, USB ID, and what `fido2-token -I` reports: FIDO
+versions, firmware, PIN, transports; no touch needed), and the **registered
+users and keys** (or "none yet"). Then it lists what needs attention, then
+one summary line:
 
 - `✗` a problem, usually with a `fix:` or `see:` line under it.
 - `!` a warning: it works, but probably not how you want.
