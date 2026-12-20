@@ -13,8 +13,8 @@ touch-notification service. Target: Debian 13.
 
 Mistakes here can lock the owner out of `sudo`.
 
-- Never run `make install` or `make uninstall` (or `tools/install`,
-  `tools/uninstall`) except on a fake root: `make install SUDO= ROOT=<temp
+- Never run `make install`, `make uninstall` or `make enroll` (or
+  `tools/install`, `tools/uninstall`, `tools/enroll`) except on a fake root: `make install SUDO= ROOT=<temp
   dir>`, or `--root <temp dir>`; or with `SUDO='echo ...'`, which only prints
   the sudo commands (`make install` calls `sudo apt-get` and `sudo
   tools/install`). Dry runs with `make -n` are fine. Same for any future
@@ -24,8 +24,11 @@ Mistakes here can lock the owner out of `sudo`.
 - Never run `yubikey-touch/install.sh`, `sudo`, `ykman`,
   `pamu2fcfg`, or anything that writes to `/etc`, `/usr`, or a key. Tests must
   be offline and use mocks or temporary PAM config dirs.
-- Never edit `/etc/pam.d/sudo`, `common-auth`, or `/etc/u2f_mappings`, and do
-  not make the installer do so.
+- Never edit `/etc/pam.d/sudo` or `common-auth`, and do not make the
+  installer do so. `/etc/u2f_mappings` is changed only by `tools/enroll`
+  (behind `make enroll`, run by the owner with a key): it adds one
+  credential, never removes, and backs up first. Agents run it only on a
+  fake root, with a fake `pamu2fcfg` (`PAMU2FCFG=`).
 - Preserve these invariants:
   - Only a successful `pam_u2f` result (via `fido-worker`) may authenticate.
     Key presence, notice output, or helper exit codes never count.
@@ -58,6 +61,7 @@ Mistakes here can lock the owner out of `sudo`.
 | `tools/container/` | – | Disposable Debian 13 image behind `make shell`. User `tester`, password sudo (never `NOPASSWD`: it would skip PAM). |
 | `tools/install`, `tools/uninstall` | – | Behind `make install` / `make uninstall`. `--root DIR` for a fake root. Install puts `fido` last; uninstall refuses while anything includes `fido`, then removes it first. Both back up to `/var/backups/security-fido/`. |
 | `tools/help` | – | Formats `make help` from the `## ` comments: fits the terminal (max 80 columns), colour only on a TTY. |
+| `tools/enroll` | – | Behind `make enroll`: adds one `pamu2fcfg` credential for a user to `/etc/u2f_mappings`. Strict input, refuses duplicates, backs up, atomic replace. `--root DIR` for tests. |
 | `tools/doctor` | – | Read-only health check behind `make doctor`. `DOCTOR_ROOT` fakes `/` for tests. |
 | `yubikey-touch/` | `usr/` tree | Disabled by the owner; kept for possible future use. Do not delete, extend, or wire into `make`. |
 | `.pkg/packages/core-sec/` | – | Draft Debian package metadata. Deferred: leave until the end. |

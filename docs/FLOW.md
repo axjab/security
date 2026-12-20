@@ -314,6 +314,27 @@ with no line in it, is refused, so FIDO falls back to the password.
 Register **two keys**: with one, losing it means password only until you
 register a new one.
 
+### Registering a key: `make enroll`
+
+With the key plugged in:
+
+```sh
+make enroll        # touch the key when it blinks; then again for the second key
+make doctor        # the table shows the new key
+```
+
+1. `pamu2fcfg -u <you>` runs **as you** and prints one credential line for
+   this host (`pam://<hostname>`, which `pam_u2f` uses by default).
+2. `sudo tools/enroll <you>` adds it to `/etc/u2f_mappings`: to your existing
+   line if you have one, else as a new line. It refuses anything but exactly
+   one credential for exactly you, refuses a key that is already registered,
+   backs the file up first, replaces it in one step and keeps its mode
+   (new file: `0644`, root-owned). It never removes keys.
+
+Under `sudo make enroll`, "you" is still you (`SUDO_USER`), not root.
+`ENROLL_USER=name` registers a key for another user. Like `make install`,
+it first checks that sudo is not locked out.
+
 **Checked:** `make doctor` lists **every record** as a table, in every
 mode, and marks you (`SUDO_USER` under sudo, so `sudo make doctor` means
 you, not root). Public keys are never printed; key handles are shortened:

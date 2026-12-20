@@ -88,6 +88,24 @@ install: ## Install missing packages, build fido-auth, install the FIDO PAM file
 	@$(SUDO) sh tools/install --auth "$(abspath $(BUILD_DIR))/fido-auth" \
 		$(if $(FAKE_ROOT),--root "$(FAKE_ROOT)")
 
+# make enroll: register a key for you. pamu2fcfg runs as you (the key must be
+# plugged in, and you touch it); tools/enroll adds its one line to
+# /etc/u2f_mappings via sudo. ENROLL_USER=name registers for someone else.
+PAMU2FCFG ?= pamu2fcfg
+ENROLL_USER ?=
+
+.PHONY: enroll
+enroll: ## Register a FIDO key for you in /etc/u2f_mappings (touch it when it blinks; uses sudo)
+	@[ -n "$(FAKE_ROOT)" ] || sh tools/doctor --check-lockout
+	@command -v $(PAMU2FCFG) >/dev/null 2>&1 || { \
+		echo "pamu2fcfg is not installed: sudo apt-get install pamu2fcfg" >&2; exit 1; }
+	@user=$(if $(ENROLL_USER),$(ENROLL_USER),$${SUDO_USER:-$$(id -un)}); \
+	echo "Registering a key for $$user on $$(hostname). Touch your key when it blinks..."; \
+	line=$$($(PAMU2FCFG) -u "$$user") || { \
+		echo "pamu2fcfg failed. Is the key plugged in?" >&2; exit 1; }; \
+	printf '%s\n' "$$line" | $(SUDO) sh tools/enroll \
+		$(if $(FAKE_ROOT),--root "$(FAKE_ROOT)") "$$user"
+
 .PHONY: uninstall
 uninstall: ## Remove the FIDO PAM files (uses sudo; refuses while anything includes fido)
 	@$(SUDO) sh tools/uninstall $(if $(FAKE_ROOT),--root "$(FAKE_ROOT)")
