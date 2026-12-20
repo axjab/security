@@ -18,6 +18,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"regexp"
+	"strconv"
 	"syscall"
 	"time"
 	"unsafe"
@@ -30,11 +31,12 @@ var (
 	pamtester   = "/usr/bin/pamtester"
 	notice      = "/usr/local/libexec/fido-prompt"
 	requireRoot = "true" // tests may link "false" to run unprivileged
+	// Seconds to wait for a touch; tests link a shorter one.
+	touchTimeoutSeconds = "30"
 )
 
 const (
 	service      = "fido-worker"
-	touchTimeout = 30 * time.Second
 	pollInterval = 50 * time.Millisecond
 	ctrlC        = 0x03
 )
@@ -88,7 +90,7 @@ func stopChild(cmd *exec.Cmd, done <-chan error) {
 
 // authenticate returns the outcome: "accepted", "wrong", "skipped" or
 // "error".
-func authenticate(user, tty string, signals <-chan os.Signal) (outcome string) {
+func authenticate(user, tty string, touchTimeout time.Duration, signals <-chan os.Signal) (outcome string) {
 	outcome = "error"
 	defer func() {
 		if recover() != nil {
@@ -190,8 +192,12 @@ func run() int {
 	if (requireRoot != "false" && os.Geteuid() != 0) || user == "" || !ttyPattern.MatchString(tty) {
 		return 1
 	}
+	seconds, err := strconv.Atoi(touchTimeoutSeconds)
+	if err != nil || seconds < 1 {
+		return 1
+	}
 
-	outcome := authenticate(user, tty, signals)
+	outcome := authenticate(user, tty, time.Duration(seconds)*time.Second, signals)
 	switch outcome {
 	case "accepted", "wrong", "skipped":
 		showNotice(outcome)

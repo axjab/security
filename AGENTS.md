@@ -94,8 +94,8 @@ make test     # all offline tests (read-only)
 make doctor   # read-only check of the machine it runs on
 sh -n fido-prompt tools/doctor tools/install tools/uninstall
 python3 -c 'import ast;ast.parse(open("fido-auth").read())'
-python3 tests/test_gate.py        # mocked USB/FIDO, real PTY
-python3 tests/test_fido_auth.py   # needs root; libpam at x86_64 Debian path
+python3 tests/test_gate.py        # mocked FIDO detection, real PTY
+python3 tests/test_fido_auth.py   # Python and Go fido-auth, same scenarios (no root)
 ```
 
 Tests are plain scripts (no pytest). Report failures as-is; do not weaken an
