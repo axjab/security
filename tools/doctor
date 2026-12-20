@@ -8,6 +8,10 @@
 #        doctor -v                  every check, grouped by step
 #        doctor --missing-packages  only print missing Debian packages
 #                                   (one line, may be empty; used by make install)
+#        doctor --check-lockout     exit 1, with recovery steps, if a PAM
+#                                   service includes fido but it is missing:
+#                                   then sudo itself is broken (used by make
+#                                   install, before it calls sudo)
 # Exit: 0 if no problems (warnings allowed), 1 otherwise.
 
 ROOT=${DOCTOR_ROOT:-}
@@ -17,7 +21,8 @@ case ${1:-} in
     '') ;;
     -v) MODE=verbose ;;
     --missing-packages) MODE=packages ;;
-    *) echo "usage: $0 [-v | --missing-packages]" >&2; exit 2 ;;
+    --check-lockout) MODE=lockout ;;
+    *) echo "usage: $0 [-v | --missing-packages | --check-lockout]" >&2; exit 2 ;;
 esac
 
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
@@ -380,6 +385,23 @@ check_worker() {
     esac
     compare_copy "$file" "$REPO/fido-worker" "$file"
 }
+
+if [ "$MODE" = lockout ]; then
+    users=$(fido_users)
+    if [ -f "$ROOT/etc/pam.d/fido" ] || [ -z "$users" ]; then
+        exit 0
+    fi
+    list=$(echo "$users" | sed 's/ /, /g')
+    {
+        echo "✗ sudo is broken: $list includes fido, but /etc/pam.d/fido is missing."
+        echo '  (PAM then refuses everyone: "unable to initialize PAM: Critical error".)'
+        echo '  make install needs sudo, so it cannot repair this. From a root shell'
+        echo '  (one you kept open, su -, or recovery mode), in this repo, either:'
+        echo '      make install SUDO=     # install /etc/pam.d/fido and the rest'
+        echo "  or remove the \"@include fido\" line from: $list"
+    } >&2
+    exit 1
+fi
 
 check_dependencies
 if [ "$MODE" = packages ]; then

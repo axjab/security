@@ -127,6 +127,11 @@ So:
   `make uninstall` refuses while any file in `/etc/pam.d` includes `fido`.
   Any rule type counts: verified, a missing `fido` behind
   `account include fido` fails sudo's account check, so sudo is refused too.
+  If it happens anyway, sudo says `unable to initialize PAM: Critical error -
+  immediate abort` (seen in the test container, 2026-12-20). `make install`
+  can't fix it, because it needs sudo: it checks for this first, stops before
+  any sudo command, and explains the recovery from a root shell
+  (`make install SUDO=` as root, or remove the `@include fido` line).
 - **Recount the jumps** whenever a rule is added or removed. A wrong count
   is not just a lock-out risk: it can **skip the password check entirely**.
 

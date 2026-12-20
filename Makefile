@@ -68,6 +68,9 @@ FAKE_ROOT := $(if $(filter command line,$(origin ROOT)),$(ROOT))
 
 .PHONY: install
 install: ## Install missing packages, build fido-auth, install the FIDO PAM files (uses sudo; never edits /etc/pam.d/sudo)
+	@# 0. Is sudo itself broken (fido included but missing)? Then stop and
+	@#    explain: sudo can't repair sudo. Read-only, needs no sudo.
+	@[ -n "$(FAKE_ROOT)" ] || sh tools/doctor --check-lockout
 	@# 1. Packages: the ones doctor reports missing, plus golang-go if there
 	@#    is no Go to build with; apt asks first. Skipped for a fake root:
 	@#    packages are system-wide.

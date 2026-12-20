@@ -59,6 +59,35 @@ else
     status=1
 fi
 
+# Lock-out guard: sudo includes fido but /etc/pam.d/fido is missing, so
+# sudo itself is broken (PAM "Critical error"). make install needs sudo and
+# can't repair that: it must stop before any sudo command and explain.
+mkdir -p "$full/etc/pam.d"
+printf '%s\n' '@include fido' '@include common-auth' > "$full/etc/pam.d/sudo"
+out=$(DOCTOR_ROOT=$full make -s -C "$REPO" install SUDO='echo WOULD-RUN' \
+      BUILD_DIR="$tmp/build" 2>&1); code=$?
+if [ "$code" -ne 0 ] && ! printf '%s\n' "$out" | grep -qF 'WOULD-RUN' &&
+   printf '%s\n' "$out" | grep -qF 'sudo is broken: /etc/pam.d/sudo includes fido, but /etc/pam.d/fido is missing' &&
+   printf '%s\n' "$out" | grep -qF 'make install SUDO='; then
+    echo 'PASS broken sudo: make install stops before sudo and explains'
+else
+    echo "FAIL broken sudo guard (exit $code)"
+    printf '%s\n' "$out" | sed 's/^/    /'
+    status=1
+fi
+# With /etc/pam.d/fido in place (a reinstall), the guard lets it through.
+: > "$full/etc/pam.d/fido"
+out=$(DOCTOR_ROOT=$full make -s -C "$REPO" install SUDO='echo WOULD-RUN' \
+      BUILD_DIR="$tmp/build" 2>&1); code=$?
+if [ "$code" -eq 0 ] && printf '%s\n' "$out" | grep -qF 'WOULD-RUN sh tools/install'; then
+    echo 'PASS fido present and included: make install proceeds'
+else
+    echo "FAIL reinstall blocked by the guard (exit $code)"
+    printf '%s\n' "$out" | sed 's/^/    /'
+    status=1
+fi
+rm -r "$full/etc"
+
 out=$(DOCTOR_ROOT=$full sh "$REPO/tools/doctor" --missing-packages)
 if [ "$out" = 'pamtester fido2-tools' ]; then
     echo 'PASS --missing-packages prints one plain line'
