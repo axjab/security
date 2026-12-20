@@ -216,6 +216,16 @@ bad 'jump past the end is flagged as dangerous' 'rule 1 jumps 2, past the last r
 bad 'non-auth rule fails' 'rule 2 is not an auth rule' \
     'auth [success=done default=ignore] pam_exec.so /y' 'session optional pam_exec.so /z'
 
+# pam_exec runs its program as the caller's real user (you, under sudo)
+# unless the rule says seteuid. fido-auth then refuses: FIDO silently falls
+# back to the password. The gate as you may not see the key.
+sed 's/ seteuid / /' "$REPO/fido" > "$fido"
+check 'fido-auth rule without seteuid fails' 1 \
+    '✗ /etc/pam.d/fido: rule 2 runs fido-auth without seteuid: it runs as you, refuses, and FIDO silently falls back to the password' "$full"
+check 'gate rule without seteuid warns' 1 \
+    '! /etc/pam.d/fido: rule 1 runs the gate without seteuid: it runs as you and may not see the key' "$full"
+cp "$REPO/fido" "$fido"
+
 sed 's/default=1/default=ignore/' "$REPO/fido" > "$fido"
 check 'edited fido differs from repo' 1 '✗ /etc/pam.d/fido differs from the repo' "$full"
 check 'difference shows the diff command' 1 "    see: diff $REPO/fido /etc/pam.d/fido" "$full"

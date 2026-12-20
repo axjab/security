@@ -123,6 +123,18 @@ def report(name, ok, details=''):
         FAILURES.append(name)
 
 
+# Both helpers must run as root: pam_exec runs its program with the
+# caller's REAL user id unless the rule says seteuid, and under sudo that is
+# the user. Then fido-auth refuses (it must be root) and FIDO silently
+# falls back to the password; found in the test container, 2026-12-20.
+for key, real in HELPERS.items():
+    rule = [line for line in FIDO.read_text().splitlines()
+            if not line.lstrip().startswith('#') and line.rstrip().endswith(real)
+            or (' ' + real + ' ') in line and not line.lstrip().startswith('#')]
+    report(f'the {key} rule runs as root (seteuid)',
+           len(rule) == 1 and 'seteuid' in rule[0].split(),
+           f'rule: {rule}')
+
 # Normal flow through the real fido rules.
 run('gate 0, auth 0: FIDO success, password not reached',
     gate=0, auth=0, password=False, expect_success=True,

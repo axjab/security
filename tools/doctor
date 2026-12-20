@@ -278,6 +278,11 @@ fido_rule_problems() {
             }
             split(rest, word, " ")
             module[n] = word[1]
+            for (f = 1; f <= NF; f++) {
+                if ($f ~ /\/fido-auth$/) helper[n] = "auth"
+                if ($f ~ /\/fido-prompt$/) helper[n] = "gate"
+                if ($f == "seteuid") seteuid[n] = 1
+            }
         }
         END {
             if (n == 0) { print "none"; exit }
@@ -286,6 +291,13 @@ fido_rule_problems() {
                 if (type[i] != "auth") { print "fail rule " i " is not an auth rule"; bad++ }
                 if (control[i] == "sufficient") { print "fail rule " i " uses sufficient"; bad++ }
                 if (module[i] ~ /pam_permit/) { print "fail rule " i " uses pam_permit"; bad++ }
+                # pam_exec runs its program as the caller'"'"'s REAL user (you,
+                # under sudo) unless the rule says seteuid.
+                if (helper[i] == "auth" && !seteuid[i]) {
+                    print "fail rule " i " runs fido-auth without seteuid: it runs as you, refuses, and FIDO silently falls back to the password"; bad++
+                }
+                if (helper[i] == "gate" && !seteuid[i])
+                    print "warn rule " i " runs the gate without seteuid: it runs as you and may not see the key"
                 pairs = split(control[i], pair, " ")
                 for (p = 1; p <= pairs; p++) {
                     jump = pair[p]
@@ -320,6 +332,7 @@ check_fido_service() {
         case $verdict in
             ok) ok "$file: $text" ;;
             none) problem "$file has no auth rules: FIDO is never asked (password still works)" ;;
+            warn) warning "$file: $text" ;;
             *) problem "$file: $text" ;;
         esac
     done <<EOF

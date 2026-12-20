@@ -36,6 +36,9 @@ Mistakes here can lock the owner out of `sudo`.
     the existing password stack. Never add `pam_permit`, `sufficient`, or
     `success=done` paths that bypass it.
   - `fido-worker` contains exactly one `auth` rule and no fallback.
+  - Both `pam_exec` rules in `fido` keep `seteuid`: without it the helpers
+    run as the calling user (sudo's real uid), `fido-auth` refuses, and FIDO
+    silently never works.
   - The terminal is always restored (raw mode, echo) on every exit path.
 - PAM jump counts (`default=N`) in `fido` must be rechecked whenever rules are
   added, removed, or reordered.

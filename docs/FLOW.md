@@ -100,6 +100,14 @@ auth [success=done   default=ignore] pam_exec.so quiet quiet_log /usr/local/libe
 
 Either way, a failure ends up at the password prompt.
 
+Both rules say **`seteuid`**. Without it, `pam_exec` runs its program with
+the caller's *real* user id, which under sudo is **you**, not root. Then
+`fido-auth` refuses to run (it must be root), silently, and sudo goes
+straight to the password: no `TOUCH THE KEY`, no error. Found in the test
+container (2026-12-20); FIDO via sudo had likely never worked before. It
+also matters for safety: a `fido-auth` running as you could be tampered with
+by any program running as you. `make doctor` flags a missing `seteuid`.
+
 ### What PAM does when this file is wrong
 
 Verified against the real libpam on Debian 13 (2026-12-20), with `sudo`
