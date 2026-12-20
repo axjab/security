@@ -118,7 +118,6 @@ check_dependencies() {
     check_pam_module pam_exec.so libpam-modules
     check_program pamtester pamtester
     check_program fido2-token fido2-tools
-    check_program python3 python3    # until fido-auth moves to Go
     for tool in stty dd timeout sleep; do
         check_program "$tool" coreutils
     done

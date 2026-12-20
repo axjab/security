@@ -52,7 +52,6 @@ Mistakes here can lock the owner out of `sudo`.
 | `fido` | `/etc/pam.d/fido` | Included by sudo before `common-auth`. |
 | `fido-worker` | `/etc/pam.d/fido-worker` | Isolated `pam_u2f` service, run by `pamtester`. |
 | `fido-prompt` | `/usr/local/libexec/` | POSIX sh: insertion gate and display-only notices. |
-| `fido-auth` | – | The old Python version; no longer installed. Kept only until it is removed. |
 | `cmd/fido-auth/`, `go.mod` | `/usr/local/libexec/fido-auth` (via `make build` → `build/`) | The Go `fido-auth`. `make install` builds and installs it; `tools/install --auth` refuses anything that is not a compiled program. |
 | `TESTING.md` | – | Manual hardware checklist; update when behaviour changes. |
 | `Makefile` | – | Main interface: install, uninstall, test, everything. |
@@ -74,8 +73,8 @@ Run `make help` to see what exists. See `docs/MAKEFILE.md`.
 - PAM helpers: POSIX `sh` (no bashisms), absolute `/usr/bin/...` paths, and
   `check_dependencies` updated with any new binary. Bash is used only in
   `yubikey-touch/`.
-- `fido-auth` is Python today and is being moved to Go (`cmd/fido-auth`). Do
-  not add Python anywhere new. Python stays only for tests.
+- Nothing installed is Python. Python is used only by tests; do not add it
+  anywhere else.
 - Go: standard library only (no `require` in `go.mod`, no `go.sum`); build
   with `make build` (`CGO_ENABLED=0`, `GOTOOLCHAIN=local`). Test-only
   settings go through `-ldflags -X`, never environment variables or flags.
@@ -93,9 +92,8 @@ Run `make help` to see what exists. See `docs/MAKEFILE.md`.
 make test     # all offline tests (read-only)
 make doctor   # read-only check of the machine it runs on
 sh -n fido-prompt tools/doctor tools/install tools/uninstall
-python3 -c 'import ast;ast.parse(open("fido-auth").read())'
 python3 tests/test_gate.py        # mocked FIDO detection, real PTY
-python3 tests/test_fido_auth.py   # Python and Go fido-auth, same scenarios (no root)
+python3 tests/test_fido_auth.py   # Go fido-auth on a real PTY, mocks (no root)
 ```
 
 Tests are plain scripts (no pytest). Report failures as-is; do not weaken an

@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Offline PTY and Linux-PAM control-flow tests. No key/system changes.
 
-Part 1 runs the same supervisor scenarios against BOTH fido-auth versions,
-the Python script and the Go port (cmd/fido-auth), to show they behave the
-same. Both refuse non-root callers, so the test copies switch that one check
-off: by text replacement for Python, at link time for Go. Runs as anyone.
+Part 1 runs the supervisor scenarios against the Go fido-auth
+(cmd/fido-auth). It refuses non-root callers, so the test build switches
+that one check off at link time (-ldflags -X). Runs as anyone. (Until
+2026-12-20 the same scenarios also ran against the retired Python version,
+to show the two behave the same.)
 """
 import ctypes
 import os
@@ -33,21 +34,6 @@ def make_mocks(folder):
     notice.write_text('#!/bin/sh\nprintf "%s\\n" "$1" >> "$TEST_NOTICES"\n')
     notice.chmod(0o755)
     return mock, notice
-
-
-def python_impl(folder, mock, notice):
-    auth = folder / 'fido-auth.py'
-    text = (ROOT / 'fido-auth').read_text()
-    for old, new in (('"/usr/bin/pamtester"', repr(str(mock))),
-                     ('"/usr/local/libexec/fido-prompt"', repr(str(notice))),
-                     ('TOUCH_TIMEOUT = 30', f'TOUCH_TIMEOUT = {TEST_TIMEOUT}'),
-                     ('os.geteuid() != 0 or ', '')):
-        if old not in text:
-            sys.exit(f'FAIL setup: {old} not found in fido-auth')
-        text = text.replace(old, new)
-    auth.write_text(text)
-    auth.chmod(0o755)
-    return auth, None
 
 
 def go_impl(folder, mock, notice):
@@ -125,7 +111,7 @@ def simulate(impl, auth, folder, name, fake_return, interrupt=False,
 with tempfile.TemporaryDirectory(prefix='fido-auth-test-') as temp:
     folder = pathlib.Path(temp)
     mock, notice = make_mocks(folder)
-    for impl, build in (('python', python_impl), ('go', go_impl)):
+    for impl, build in (('go', go_impl),):
         auth, skip = build(folder, mock, notice)
         if skip:
             print(f'SKIP [{impl}] supervisor scenarios: {skip}')

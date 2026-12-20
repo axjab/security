@@ -11,10 +11,12 @@ Preserve the backup path printed by `make install`.
 - [ ] Both YubiKeys are enrolled for the **current host** and mapped to the
       correct local username in `/etc/u2f_mappings`.
 - [ ] Dependencies installed (`make doctor` shows none missing): `libpam-u2f`,
-      `fido2-tools`, `pamtester`, and `python3` (plus the standard core utilities).
+      `fido2-tools` and `pamtester` (plus the standard core utilities). Go
+      (`golang-go`) is needed only to build `fido-auth`; `make install`
+      installs it if missing.
 - [ ] `fido2-token -L` (read-only) lists the inserted key as `/dev/hidrawN: ...`.
       Any vendor is accepted; `pam_u2f` decides whether it is registered.
-- [ ] Review `fido`, `fido-worker`, `fido-prompt`, and `fido-auth` on disk.
+- [ ] Review `fido`, `fido-worker`, `fido-prompt`, and `cmd/fido-auth/main.go`.
 - [ ] Test with a separate `sudo -k; sudo -v` for every scenario, so an existing
       sudo timestamp cannot conceal authentication failures.
 

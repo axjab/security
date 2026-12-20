@@ -25,7 +25,7 @@ check() {  # check NAME EXPECTED_TEXT ROOT [UNEXPECTED_TEXT] [MAKE_ARG]
 
 full=$tmp/full
 mkdir -p "$full/usr/bin" "$full/usr/lib/x86_64-linux-gnu/security"
-for f in pamtester fido2-token python3 stty dd timeout sleep grep; do
+for f in pamtester fido2-token stty dd timeout sleep grep; do
     printf '#!/bin/sh\n' > "$full/usr/bin/$f"
     chmod +x "$full/usr/bin/$f"
 done
