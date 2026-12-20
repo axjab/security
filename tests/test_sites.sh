@@ -21,7 +21,8 @@ cat > "$fake" <<'EOF2'
 echo "$*" >> "$FAKE_LOG"
 case "$*" in
     -L) for d in ${FAKE_DEVS:-}; do echo "$d: vendor=0x1050, product=0x0407 (Yubico YubiKey OTP+FIDO+CCID)"; done ;;
-    "-L -r "*) [ "${FAKE_FAIL:-0}" = 0 ] || { echo 'fido2-token: fido_credman_get_dev_rp: FIDO_ERR_PIN_INVALID' >&2; exit 1; }
+    "-L -r "*) [ "${FAKE_FAIL:-0}" != required ] || { echo 'fido2-token: fido_credman_get_dev_rp: FIDO_ERR_PIN_REQUIRED' >&2; exit 1; }
+               [ "${FAKE_FAIL:-0}" = 0 ] || { echo 'fido2-token: fido_credman_get_dev_rp: FIDO_ERR_PIN_INVALID' >&2; exit 1; }
                [ -z "${FAKE_RPS:-}" ] || printf '%s\n' "$FAKE_RPS" ;;
     *) exit 2 ;;
 esac
@@ -53,6 +54,15 @@ expect 'sites: says sudo keys are not stored on the key' has 'u2f_mappings'
 run FAKE_DEVS=/dev/hidraw3 FAKE_FAIL=1
 expect 'sites: fido2-token failure exits non-zero' [ "$code" -ne 0 ]
 expect 'sites: fido2-token error is shown' has 'FIDO_ERR_PIN_INVALID'
+
+# A key without a PIN can't list its passkeys: that is a fact about the
+# key, not an error.
+run FAKE_DEVS=/dev/hidraw3 FAKE_FAIL=required
+expect 'sites: key without a PIN exits 0' [ "$code" -eq 0 ]
+expect 'sites: key without a PIN is explained' has 'This key has no PIN'
+expect 'sites: says how to set one' has 'fido2-token -S /dev/hidraw3'
+expect 'sites: says sudo needs no PIN' has 'sudo (pam_u2f) does not need a PIN'
+expect 'sites: no raw fido2-token error for a missing PIN' sh -c '! printf "%s\n" "$1" | grep -q FIDO_ERR' _ "$out"
 
 run FAKE_DEVS='/dev/hidraw3 /dev/hidraw5'
 expect 'sites: two keys without DEV is an error' [ "$code" -ne 0 ]
