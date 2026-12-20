@@ -2,7 +2,7 @@
 """Offline PTY and Linux-PAM control-flow tests. No key/system changes.
 
 Part 1 runs the supervisor scenarios against the Go fido-auth
-(cmd/fido-auth). It refuses non-root callers, so the test build switches
+(fido-auth/). It refuses non-root callers, so the test build switches
 that one check off at link time (-ldflags -X). Runs as anyone. (Until
 2026-12-20 the same scenarios also ran against the retired Python version,
 to show the two behave the same.)
@@ -45,7 +45,7 @@ def go_impl(folder, mock, notice):
                       f'-X main.touchTimeoutSeconds={TEST_TIMEOUT}'))
     env = dict(os.environ, CGO_ENABLED='0', GOTOOLCHAIN='local')
     built = subprocess.run(('go', 'build', '-buildvcs=false', '-o', str(auth), '-ldflags', flags,
-                            './cmd/fido-auth'), cwd=ROOT, env=env,
+                            '.'), cwd=ROOT / 'fido-auth', env=env,
                            capture_output=True, text=True)
     if built.returncode != 0:
         sys.exit(f'FAIL setup: go build failed\n{built.stderr}')

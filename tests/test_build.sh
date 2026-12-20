@@ -53,13 +53,13 @@ else
 fi
 
 # Only the standard library: go.mod has no require lines and there is no go.sum.
-if ! grep -q '^require' "$REPO/go.mod" && [ ! -e "$REPO/go.sum" ]; then
+if ! grep -q '^require' "$REPO/fido-auth/go.mod" && [ ! -e "$REPO/fido-auth/go.sum" ]; then
     pass 'no third-party Go modules'
 else
-    fail 'no third-party Go modules' "$(cat "$REPO/go.mod")"
+    fail 'no third-party Go modules' "$(cat "$REPO/fido-auth/go.mod")"
 fi
 
-out=$(cd "$REPO" && GOTOOLCHAIN=local go vet ./... 2>&1)
+out=$(cd "$REPO/fido-auth" && GOTOOLCHAIN=local go vet ./... 2>&1)
 if [ $? -eq 0 ]; then pass 'go vet is clean'; else fail 'go vet is clean' "$out"; fi
 
 # Black box, as a normal user: it must refuse quietly with exit 1, like the

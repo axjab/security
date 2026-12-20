@@ -18,7 +18,7 @@ test: ## Run offline tests (read-only; no sudo or key needed)
 	done; \
 	exit $$status
 
-# The Go fido-auth (cmd/fido-auth): one static binary, standard library only.
+# The Go fido-auth (fido-auth/): one static binary, standard library only.
 # GOTOOLCHAIN=local: never download a Go toolchain; use the installed one.
 BUILD_DIR ?= build
 GO        ?= go
@@ -31,8 +31,8 @@ build: ## Build the Go fido-auth into build/ (needs go; nothing is installed)
 		exit 1; }
 	@# tools/spin animates on a terminal; elsewhere it just runs the command.
 	@sh tools/spin "Building fido-auth" env CGO_ENABLED=0 GOTOOLCHAIN=local \
-		$(GO) build -trimpath -buildvcs=false \
-		-ldflags='-s -w' -o "$(BUILD_DIR)/fido-auth" ./cmd/fido-auth
+		$(GO) build -C fido-auth -trimpath -buildvcs=false \
+		-ldflags='-s -w' -o "$(abspath $(BUILD_DIR))/fido-auth" .
 	@echo "Built $(BUILD_DIR)/fido-auth"
 
 # SUDO can be overridden, e.g. `make install SUDO=echo` to only show the commands.
