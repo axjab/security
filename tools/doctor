@@ -355,6 +355,35 @@ check_auth_helper() {
     fi
 }
 
+# check_u2f_options FILE: step 6, pam_u2f options that weaken or break it.
+# - userpresence=0: no touch asked (pam_u2f docs), so a plugged-in key
+#   alone authenticates: anything running as the user could sudo silently.
+# - pinverification=1, interactive: pam_u2f asks for input that fido-auth
+#   cannot give (pamtester has no input): FIDO always fails. Safe, broken.
+# - nouserok: verified (2026-12-20, real pam_u2f): a user without a key is
+#   still refused with one rule (pam_u2f returns IGNORE). Harmless, but odd.
+check_u2f_options() {
+    opts=$(sed 's/#.*//' "$ROOT$1" | awk '$1 == "auth" { for (i = 4; i <= NF; i++) print $i }')
+    found=0
+    for opt in $opts; do
+        case $opt in
+            userpresence=0)
+                problem "$1: pam_u2f does not ask for a touch (userpresence=0): a plugged-in key is enough"
+                found=1 ;;
+            pinverification=1)
+                warning "$1: pam_u2f asks for a PIN (pinverification=1), which fido-auth can't give: FIDO always falls back to the password"
+                found=1 ;;
+            interactive)
+                warning "$1: pam_u2f waits for Enter (interactive), which fido-auth can't give: FIDO always falls back to the password"
+                found=1 ;;
+            nouserok)
+                warning "$1: nouserok is harmless with one rule (verified: still refused), but drop it"
+                found=1 ;;
+        esac
+    done
+    [ "$found" -eq 1 ] || ok "$1: pam_u2f options are safe"
+}
+
 # check_worker: step 5, /etc/pam.d/fido-worker, the service fido-auth runs
 # through pamtester. It must be exactly `auth required pam_u2f.so
 # authfile=...`: one rule (no password fallback, no includes), and a
@@ -383,6 +412,7 @@ check_worker() {
         ok\ *) ok "$file: ${verdict#ok }" ;;
         *) problem "$file: ${verdict#fail }" ;;
     esac
+    check_u2f_options "$file"
     compare_copy "$file" "$REPO/fido-worker" "$file"
 }
 

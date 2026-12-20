@@ -258,3 +258,38 @@ password prompt: safe by luck. If `other` were permissive (`pam_permit`),
 | `fido-worker` same as the repo | `✗ /etc/pam.d/fido-worker differs from the repo` |
 
 `pamtester` itself is checked under Dependencies.
+
+## 6. `pam_u2f`: the actual key check
+
+`pamtester` runs `/etc/pam.d/fido-worker`, whose one rule loads `pam_u2f`.
+It:
+
+1. Reads the credentials registered for `PAM_USER` from the `authfile=`
+   file (`/etc/u2f_mappings`, step 7).
+2. Asks the plugged-in key to sign a challenge for this host's origin
+   (`pam://<hostname>` by default), which makes the key blink.
+3. Waits for the touch, then checks the signature against a registered
+   credential. Only then does it return success.
+
+So the key must have been registered **for this host and this user**. If
+the hostname changes, the registration no longer matches and FIDO falls back
+to the password (safe).
+
+`fido-auth` gives `pam_u2f` no way to ask questions (`pamtester` runs with no
+input). That makes this a **touch-only** setup: no PIN, no "press Enter".
+
+### Options that matter
+
+Verified against the real `pam_u2f` on Debian 13 (2026-12-20), without a
+key, where it can be checked that way:
+
+| Option | Effect here | `make doctor` |
+|---|---|---|
+| `userpresence=0` | No touch is asked (per the pam_u2f docs; needs a real key to observe): a registered key that is merely plugged in authenticates, so anything running as you could sudo silently. | `✗` |
+| `pinverification=1`, `interactive` | `pam_u2f` asks for input `fido-auth` can't give, so FIDO always fails and you always get the password. | `!` |
+| `nouserok` | Users without a key: `pam_u2f` stands aside instead of failing. Verified: with the worker's one rule they are still refused. | `!` |
+| `cue`, `debug`, ... | Harmless. | `✓` |
+
+Without `nouserok`, a user with no mapping file or no entry is refused
+(verified), so FIDO falls back to the password.
+

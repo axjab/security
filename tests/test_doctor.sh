@@ -334,4 +334,32 @@ check 'requisite and a full module path are accepted' 1 \
     '✓ /etc/pam.d/fido-worker: one auth rule, pam_u2f with authfile=/etc/u2f_mappings' "$full" -v
 cp "$REPO/fido-worker" "$worker"
 
+# Step 6: pam_u2f options in the worker. (These files differ from the repo,
+# so doctor exits 1 for that too; only the option messages are checked.)
+wopt() {  # wopt NAME TEXT OPTIONS
+    printf 'auth required pam_u2f.so authfile=/etc/u2f_mappings %s\n' "$3" > "$worker"
+    check "$1" 1 "$2" "$full"
+}
+wopt 'userpresence=0 fails: no touch needed' \
+    '✗ /etc/pam.d/fido-worker: pam_u2f does not ask for a touch (userpresence=0): a plugged-in key is enough' \
+    'userpresence=0'
+wopt 'pinverification=1 warns: always falls back' \
+    "! /etc/pam.d/fido-worker: pam_u2f asks for a PIN (pinverification=1), which fido-auth can't give: FIDO always falls back to the password" \
+    'pinverification=1'
+wopt 'interactive warns: always falls back' \
+    "! /etc/pam.d/fido-worker: pam_u2f waits for Enter (interactive), which fido-auth can't give: FIDO always falls back to the password" \
+    'interactive'
+wopt 'nouserok warns' \
+    '! /etc/pam.d/fido-worker: nouserok is harmless with one rule (verified: still refused), but drop it' \
+    'nouserok'
+printf 'auth required pam_u2f.so authfile=/etc/u2f_mappings cue debug\n' > "$worker"
+out=$(DOCTOR_ROOT=$full sh "$DOCTOR" -v 2>&1)
+if printf '%s\n' "$out" | grep -qF '✓ /etc/pam.d/fido-worker: pam_u2f options are safe'; then
+    pass 'harmless options pass (verbose)'
+else
+    fail 'harmless options pass (verbose)' 'no ✓ line'
+fi
+cp "$REPO/fido-worker" "$worker"
+check 'repo worker options are safe' 0 '✓ /etc/pam.d/fido-worker: pam_u2f options are safe' "$full" -v
+
 exit $status
