@@ -22,4 +22,7 @@ RUN apt-get update \
 
 USER tester
 WORKDIR /src
+# /src is the repo, mounted read-only: build fido-auth somewhere writable.
+# make and doctor both read BUILD_DIR from the environment.
+ENV BUILD_DIR=/tmp/build
 CMD ["bash"]

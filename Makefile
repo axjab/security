@@ -28,7 +28,10 @@ GO        ?= go
 
 .PHONY: build
 build: ## Build the Go fido-auth into build/ (needs go; nothing is installed)
-	@mkdir -p "$(BUILD_DIR)"
+	@mkdir -p "$(BUILD_DIR)" 2>/dev/null || { \
+		echo "Cannot create $(BUILD_DIR) (read-only checkout?)." >&2; \
+		echo "Build elsewhere, e.g.: make install BUILD_DIR=/tmp/build" >&2; \
+		exit 1; }
 	@CGO_ENABLED=0 GOTOOLCHAIN=local $(GO) build -trimpath -buildvcs=false \
 		-ldflags='-s -w' -o "$(BUILD_DIR)/fido-auth" ./cmd/fido-auth
 	@echo "Built $(BUILD_DIR)/fido-auth"

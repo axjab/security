@@ -296,6 +296,13 @@ if [ "$code" -eq 0 ] &&
 else
     fail 'nothing built: a warning, not a failure' "exit $code"
 fi
+# Without DOCTOR_FIDO_AUTH, doctor looks in $BUILD_DIR (as make does).
+out=$(env -u DOCTOR_FIDO_AUTH DOCTOR_ROOT=$full BUILD_DIR=$tmp/build sh "$DOCTOR" -v 2>&1)
+if printf '%s\n' "$out" | grep -qF '✓ The auth helper matches the built fido-auth'; then
+    pass 'doctor finds the build through BUILD_DIR'
+else
+    fail 'doctor finds the build through BUILD_DIR' 'no match line'
+fi
 
 check 'repo worker passes' 0 \
     '✓ /etc/pam.d/fido-worker: one auth rule, pam_u2f with authfile=/etc/u2f_mappings' "$full" -v

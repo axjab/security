@@ -24,6 +24,27 @@ else
     exit 1
 fi
 
+# BUILD_DIR from the environment counts too (the test container sets it,
+# because the repo is mounted read-only there).
+out=$(BUILD_DIR="$tmp/from-env" make -s -C "$REPO" build 2>&1)
+if [ -x "$tmp/from-env/fido-auth" ]; then
+    pass 'BUILD_DIR from the environment is used'
+else
+    fail 'BUILD_DIR from the environment is used' "$out"
+fi
+
+# A build folder that can't be created gets a clear message, not just mkdir's.
+if [ "$(id -u)" -ne 0 ]; then
+    mkdir "$tmp/ro" && chmod 555 "$tmp/ro"
+    out=$(make -s -C "$REPO" build BUILD_DIR="$tmp/ro/build" 2>&1); code=$?
+    if [ "$code" -ne 0 ] && printf '%s\n' "$out" | grep -qF 'BUILD_DIR=/tmp/build'; then
+        pass 'unwritable build folder: says how to build elsewhere'
+    else
+        fail 'unwritable build folder: says how to build elsewhere' "exit $code: $out"
+    fi
+    chmod 755 "$tmp/ro"
+fi
+
 # Static: nothing to install at runtime, not even libc.
 if ldd "$bin" 2>&1 | grep -Eq 'not a dynamic executable|statically linked'; then
     pass 'fido-auth is statically linked'
