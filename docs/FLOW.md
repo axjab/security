@@ -213,8 +213,10 @@ in `/etc/pam.d/fido`? Inside sudo's own PAM stack, `pam_u2f` blocks while it
 waits for a touch and cannot be interrupted. As a separate process it can
 be killed on Ctrl+C or a timeout.
 
-`fido-auth` is Python today. A Go port with the same behaviour is in
-`cmd/fido-auth` (`make build`); it is not installed yet.
+`fido-auth` is a Go program (`cmd/fido-auth`, standard library only).
+`make install` builds it (`make build`, as you, not root) and installs
+`build/fido-auth`. It replaced an earlier Python script with the same
+behaviour; `tests/test_fido_auth.py` showed the two behave the same.
 
 ### What PAM does when this step is wrong
 
@@ -245,7 +247,7 @@ password prompt: safe by luck. If `other` were permissive (`pam_permit`),
 |---|---|
 | `fido-auth` installed | `✗ The auth helper (…) is not installed: FIDO is skipped, the password still works` |
 | `fido-auth` root-only | `✗ /usr/local/libexec/fido-auth is writable by non-root` (or not owned by root) |
-| `fido-auth` same as the repo | `✗ The auth helper differs from the repo` (`!` for comments only) |
+| `fido-auth` is the current build | `✗ The auth helper differs from the built fido-auth`, or `✗ … is still the old Python script` (fix: `make install`); `!` if nothing is built to compare with |
 | `fido-worker` installed | `✗ /etc/pam.d/fido-worker is not installed: pamtester falls back to /etc/pam.d/other` |
 | `fido-worker` rule | `✗ /etc/pam.d/fido-worker: …`: not exactly one rule, not `auth`, not `pam_u2f.so`, not `required`, or no `authfile=` |
 | `fido-worker` same as the repo | `✗ /etc/pam.d/fido-worker differs from the repo` |

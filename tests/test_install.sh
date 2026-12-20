@@ -26,14 +26,15 @@ expect() {
 FILES='etc/pam.d/fido:fido:644
 etc/pam.d/fido-worker:fido-worker:644
 usr/local/libexec/fido-prompt:fido-prompt:755
-usr/local/libexec/fido-auth:fido-auth:755'
+usr/local/libexec/fido-auth:@AUTH:755'
 
 # installed ROOT: all four files present, identical to the repo, right modes.
 installed() {
     for entry in $FILES; do
         path=${entry%%:*} rest=${entry#*:}
         src=${rest%%:*} mode=${rest#*:}
-        cmp -s "$1/$path" "$REPO/$src" || return 1
+        if [ "$src" = @AUTH ]; then src=$AUTH; else src=$REPO/$src; fi
+        cmp -s "$1/$path" "$src" || return 1
         [ "$(stat -c %a "$1/$path")" = "$mode" ] || return 1
     done
 }
@@ -51,13 +52,23 @@ backup_of() {
 }
 output_has() { printf '%s\n' "$out" | grep -qF -- "$1"; }
 
+# fido-auth is the Go binary: build it once, outside the repo.
+if ! command -v go >/dev/null 2>&1; then
+    echo 'SKIP install tests (go is not installed; make install builds fido-auth with it)'
+    exit 0
+fi
+make -s -C "$REPO" build BUILD_DIR="$tmp/build" >/dev/null 2>&1 ||
+    { echo 'FAIL setup: make build'; exit 1; }
+AUTH=$tmp/build/fido-auth
+
 # 1. Install into an empty fake root.
 r=$tmp/empty
 mkdir "$r"
-out=$(sh "$INSTALL" --root "$r" 2>&1); code=$?
+out=$(sh "$INSTALL" --auth "$AUTH" --root "$r" 2>&1); code=$?
 expect 'install into empty root exits 0' [ "$code" -eq 0 ]
 expect 'install into empty root: 4 files, right modes, same as repo' installed "$r"
 expect 'install leaves no .new files' no_new_files "$r"
+
 expect 'install reminds about @include fido' output_has '"@include fido" before'
 
 # 2. tools/doctor agrees with the result.
@@ -68,13 +79,25 @@ expect 'doctor: fido matches the repo' output_has '✓ /etc/pam.d/fido matches t
 expect 'doctor: gate matches the repo' output_has '✓ The gate matches the repo'
 rm "$r/etc/pam.d/sudo"
 
+# fido-auth must be the compiled Go program: no --auth, or a script, is refused.
+r=$tmp/noauth
+mkdir "$r"
+before=$(find "$r" | sort)
+out=$(sh "$INSTALL" --root "$r" 2>&1); code=$?
+expect 'install without --auth refuses' [ "$code" -ne 0 ]
+expect 'refusal says to use make install' output_has 'make install'
+out=$(sh "$INSTALL" --auth "$REPO/fido-prompt" --root "$r" 2>&1); code=$?
+expect 'install refuses a script as fido-auth' [ "$code" -ne 0 ]
+expect 'script refusal says it is not a compiled program' output_has 'not a compiled program'
+expect 'refusals install nothing' [ "$(find "$r" | sort)" = "$before" ]
+
 # 3. Install over existing files: old content backed up, new in place.
 r=$tmp/over
 mkdir -p "$r/etc/pam.d" "$r/usr/local/libexec"
 for entry in $FILES; do
     echo "old ${entry%%:*}" > "$r/${entry%%:*}"
 done
-out=$(sh "$INSTALL" --root "$r" 2>&1); code=$?
+out=$(sh "$INSTALL" --auth "$AUTH" --root "$r" 2>&1); code=$?
 expect 'install over old files exits 0' [ "$code" -eq 0 ]
 expect 'install over old files: new content in place' installed "$r"
 expect 'install over old files leaves no .new files' no_new_files "$r"
@@ -89,7 +112,7 @@ expect 'backup directory is mode 700' [ "$(stat -c %a "$dir")" = 700 ]
 # 4. Uninstall refuses while a service includes fido; changes nothing.
 r=$tmp/inuse
 mkdir "$r"
-sh "$INSTALL" --root "$r" >/dev/null 2>&1
+sh "$INSTALL" --auth "$AUTH" --root "$r" >/dev/null 2>&1
 printf '%s\n' '#%PAM-1.0' '@include fido' '@include common-auth' > "$r/etc/pam.d/sudo"
 before=$(find "$r" | sort)
 out=$(sh "$UNINSTALL" --root "$r" 2>&1); code=$?
@@ -120,8 +143,10 @@ expect 'uninstall ignores commented-out include, exits 0' [ "$code" -eq 0 ]
 expect 'uninstall removes all 4 files' none_installed "$r"
 for entry in $FILES; do
     path=${entry%%:*} rest=${entry#*:}
+    src=${rest%%:*}
+    if [ "$src" = @AUTH ]; then src=$AUTH; else src=$REPO/$src; fi
     expect "uninstall backed up ${path##*/}" \
-        cmp -s "$(ls -d "$r"/var/backups/security-fido/*/"${path##*/}" | tail -n 1)" "$REPO/${rest%%:*}"
+        cmp -s "$(ls -d "$r"/var/backups/security-fido/*/"${path##*/}" | tail -n 1)" "$src"
 done
 expect 'uninstall leaves /etc/pam.d/sudo alone' [ -f "$r/etc/pam.d/sudo" ]
 first=$(printf '%s\n' "$out" | grep '^Removed /' | head -n 1)
@@ -130,7 +155,7 @@ expect 'uninstall removes /etc/pam.d/fido first' [ "$first" = 'Removed /etc/pam.
 # 6. The make targets.
 r=$tmp/make
 mkdir "$r"
-out=$(make -s -C "$REPO" install SUDO= ROOT="$r" 2>&1); code=$?
+out=$(make -s -C "$REPO" install SUDO= ROOT="$r" BUILD_DIR="$tmp/mbuild" 2>&1); code=$?
 expect 'make install SUDO= ROOT=... works' [ "$code" -eq 0 ]
 expect 'make install installed the files' installed "$r"
 out=$(make -s -C "$REPO" uninstall SUDO= ROOT="$r" 2>&1); code=$?

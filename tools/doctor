@@ -327,6 +327,7 @@ check_gate() {
 
 # check_auth_helper: step 5, /usr/local/libexec/fido-auth. Like the gate,
 # it runs as root on every sudo; a missing one is skipped (verified).
+# DOCTOR_FIDO_AUTH names the build to compare with (default build/fido-auth).
 check_auth_helper() {
     file=/usr/local/libexec/fido-auth
     if [ ! -f "$ROOT$file" ] || [ ! -x "$ROOT$file" ]; then
@@ -336,7 +337,17 @@ check_auth_helper() {
     ok "Auth helper installed: $file"
     root_only /usr/local/libexec && root_only "$file" &&
         ok 'Auth helper is root-owned and writable only by root'
-    compare_copy "$file" "$REPO/fido-auth" 'The auth helper'
+    # It is the Go program from `make build`, compared byte for byte.
+    built=${DOCTOR_FIDO_AUTH:-$REPO/build/fido-auth}
+    if [ "$(head -c 2 "$ROOT$file")" = '#!' ]; then
+        problem 'The auth helper is still the old Python script' 'fix: make install'
+    elif [ ! -f "$built" ]; then
+        warning 'Cannot compare the auth helper: fido-auth is not built' 'fix: make build'
+    elif cmp -s "$ROOT$file" "$built"; then
+        ok 'The auth helper matches the built fido-auth'
+    else
+        problem 'The auth helper differs from the built fido-auth' 'fix: make install'
+    fi
 }
 
 # check_worker: step 5, /etc/pam.d/fido-worker, the service fido-auth runs

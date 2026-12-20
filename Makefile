@@ -24,11 +24,12 @@ test: ## Run offline tests (read-only; no sudo or key needed)
 # The Go fido-auth (cmd/fido-auth): one static binary, standard library only.
 # GOTOOLCHAIN=local: never download a Go toolchain; use the installed one.
 BUILD_DIR ?= build
+GO        ?= go
 
 .PHONY: build
 build: ## Build the Go fido-auth into build/ (needs go; nothing is installed)
 	@mkdir -p "$(BUILD_DIR)"
-	@CGO_ENABLED=0 GOTOOLCHAIN=local go build -trimpath -buildvcs=false \
+	@CGO_ENABLED=0 GOTOOLCHAIN=local $(GO) build -trimpath -buildvcs=false \
 		-ldflags='-s -w' -o "$(BUILD_DIR)/fido-auth" ./cmd/fido-auth
 	@echo "Built $(BUILD_DIR)/fido-auth"
 
@@ -63,13 +64,15 @@ doctor: ## Check this machine's FIDO sudo setup (read-only; V=1 for every check)
 FAKE_ROOT := $(if $(filter command line,$(origin ROOT)),$(ROOT))
 
 .PHONY: install
-install: ## Install missing packages, then the FIDO PAM files (uses sudo; never edits /etc/pam.d/sudo)
-	@# 1. Packages: only the ones doctor reports missing; apt asks first.
-	@#    Skipped for a fake root: packages are system-wide.
+install: ## Install missing packages, build fido-auth, install the FIDO PAM files (uses sudo; never edits /etc/pam.d/sudo)
+	@# 1. Packages: the ones doctor reports missing, plus golang-go if there
+	@#    is no Go to build with; apt asks first. Skipped for a fake root:
+	@#    packages are system-wide.
 	@if [ -n "$(FAKE_ROOT)" ]; then \
 		echo "Dependencies: skipped (fake root)"; \
 	else \
 		pkgs=$$(sh tools/doctor --missing-packages) || exit 1; \
+		command -v $(GO) >/dev/null 2>&1 || pkgs="$${pkgs:+$$pkgs }golang-go"; \
 		if [ -z "$$pkgs" ]; then \
 			echo "Dependencies: all installed"; \
 		else \
@@ -77,8 +80,11 @@ install: ## Install missing packages, then the FIDO PAM files (uses sudo; never 
 			$(SUDO) apt-get install $$pkgs || exit 1; \
 		fi; \
 	fi
-	@# 2. The files. Not reached if apt-get failed or was declined.
-	@$(SUDO) sh tools/install $(if $(FAKE_ROOT),--root "$(FAKE_ROOT)")
+	@# 2. Build fido-auth as you, not as root.
+	@$(MAKE) --no-print-directory build
+	@# 3. The files. Not reached if apt-get or the build failed.
+	@$(SUDO) sh tools/install --auth "$(abspath $(BUILD_DIR))/fido-auth" \
+		$(if $(FAKE_ROOT),--root "$(FAKE_ROOT)")
 
 .PHONY: uninstall
 uninstall: ## Remove the FIDO PAM files (uses sudo; refuses while anything includes fido)

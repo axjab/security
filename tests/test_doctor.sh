@@ -70,7 +70,14 @@ cp "$REPO/fido" "$full/etc/pam.d/fido"
 mkdir -p "$full/usr/local/libexec"
 cp "$REPO/fido-prompt" "$full/usr/local/libexec/fido-prompt"
 chmod 0755 "$full/usr/local/libexec/fido-prompt"
-cp "$REPO/fido-auth" "$full/usr/local/libexec/fido-auth"
+# fido-auth is a compiled program; a stand-in ELF file is enough for doctor,
+# which compares it with the build output named by DOCTOR_FIDO_AUTH.
+built_auth=$tmp/build/fido-auth
+mkdir -p "$tmp/build"
+printf '\177ELF stand-in for the Go fido-auth\n' > "$built_auth"
+DOCTOR_FIDO_AUTH=$built_auth
+export DOCTOR_FIDO_AUTH
+cp "$built_auth" "$full/usr/local/libexec/fido-auth"
 chmod 0755 "$full/usr/local/libexec/fido-auth"
 cp "$REPO/fido-worker" "$full/etc/pam.d/fido-worker"
 
@@ -263,19 +270,32 @@ auth=$full/usr/local/libexec/fido-auth
 worker=$full/etc/pam.d/fido-worker
 check 'installed auth helper is OK' 0 '✓ Auth helper installed: /usr/local/libexec/fido-auth' "$full" -v
 check 'auth helper owner and mode OK' 0 '✓ Auth helper is root-owned and writable only by root' "$full" -v
-check 'auth helper matches repo' 0 '✓ The auth helper matches the repo' "$full" -v
+check 'auth helper matches the build' 0 '✓ The auth helper matches the built fido-auth' "$full" -v
 
 rm "$auth"
 check 'missing auth helper fails, password still works' 1 \
     '✗ The auth helper (/usr/local/libexec/fido-auth) is not installed: FIDO is skipped, the password still works' "$full"
-cp "$REPO/fido-auth" "$auth"
+cp "$built_auth" "$auth"
 chmod 0775 "$auth"
 check 'group-writable auth helper fails' 1 \
     '✗ /usr/local/libexec/fido-auth is writable by non-root' "$full"
 chmod 0755 "$auth"
 printf '\nraise SystemExit(0)\n' >> "$auth"
-check 'edited auth helper differs from repo' 1 '✗ The auth helper differs from the repo' "$full"
-cp "$REPO/fido-auth" "$auth"
+check 'edited auth helper differs from the build' 1 \
+    '✗ The auth helper differs from the built fido-auth' "$full"
+check 'difference says how to update it' 1 '    fix: make install' "$full"
+cp "$built_auth" "$auth"
+printf '#!/usr/bin/python3\nprint("old")\n' > "$auth"
+check 'the old Python fido-auth is recognised' 1 \
+    '✗ The auth helper is still the old Python script' "$full"
+cp "$built_auth" "$auth"
+out=$(DOCTOR_ROOT=$full DOCTOR_FIDO_AUTH=$tmp/nothing-built sh "$DOCTOR" 2>&1); code=$?
+if [ "$code" -eq 0 ] &&
+   printf '%s\n' "$out" | grep -qF '! Cannot compare the auth helper: fido-auth is not built'; then
+    pass 'nothing built: a warning, not a failure'
+else
+    fail 'nothing built: a warning, not a failure' "exit $code"
+fi
 
 check 'repo worker passes' 0 \
     '✓ /etc/pam.d/fido-worker: one auth rule, pam_u2f with authfile=/etc/u2f_mappings' "$full" -v

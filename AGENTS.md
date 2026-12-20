@@ -52,8 +52,8 @@ Mistakes here can lock the owner out of `sudo`.
 | `fido` | `/etc/pam.d/fido` | Included by sudo before `common-auth`. |
 | `fido-worker` | `/etc/pam.d/fido-worker` | Isolated `pam_u2f` service, run by `pamtester`. |
 | `fido-prompt` | `/usr/local/libexec/` | POSIX sh: insertion gate and display-only notices. |
-| `fido-auth` | `/usr/local/libexec/` | Python: cancellable touch auth via `pamtester`. Still the installed version. |
-| `cmd/fido-auth/`, `go.mod` | – (`make build` → `build/`) | Go port of `fido-auth`, same behaviour. Not installed yet. |
+| `fido-auth` | – | The old Python version; no longer installed. Kept only until it is removed. |
+| `cmd/fido-auth/`, `go.mod` | `/usr/local/libexec/fido-auth` (via `make build` → `build/`) | The Go `fido-auth`. `make install` builds and installs it; `tools/install --auth` refuses anything that is not a compiled program. |
 | `TESTING.md` | – | Manual hardware checklist; update when behaviour changes. |
 | `Makefile` | – | Main interface: install, uninstall, test, everything. |
 | `tools/container/` | – | Disposable Debian 13 image behind `make shell`. User `tester`, password sudo (never `NOPASSWD`: it would skip PAM). |
