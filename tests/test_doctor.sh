@@ -31,6 +31,16 @@ check() {
     fi
 }
 
+# quiet NAME TEXT ROOT: plain doctor exits 0, and TEXT is not in its output.
+quiet() {
+    out=$(DOCTOR_ROOT=$3 sh "$DOCTOR" 2>&1); code=$?
+    if [ "$code" -eq 0 ] && ! printf '%s\n' "$out" | grep -qF -- "$2"; then
+        pass "$1"
+    else
+        fail "$1" "exit $code, or '$2' shown"
+    fi
+}
+
 # check_line NAME EXPECTED_LINE ROOT: EXPECTED_LINE must be a whole line.
 check_line() {
     out=$(DOCTOR_ROOT=$3 sh "$DOCTOR" 2>&1)
@@ -147,12 +157,13 @@ rm "$full/etc/pam.d/sudo"
 check 'missing sudo service fails' 1 '✗ /etc/pam.d/sudo not found' "$full"
 pam sudo '@include fido' '@include common-auth'
 
-# sudo-i (used by sudo -i) only warns: without fido it still asks a password.
+# sudo-i (used by sudo -i) without fido still asks the password: a choice,
+# not a problem. Plain doctor stays quiet; V=1 shows a note.
 pam sudo-i '@include common-auth'
-check 'sudo-i without fido warns' 0 \
-    '! sudo -i asks for the password only (no "@include fido" in /etc/pam.d/sudo-i)' "$full"
-check 'warning-only summary still passes' 0 \
-    '✓ FIDO sudo setup works (' "$full"
+quiet 'sudo-i without fido: quiet' 'sudo -i' "$full"
+check 'sudo-i without fido: a note in V=1' 0 \
+    '· sudo -i asks for the password only (no "@include fido" in /etc/pam.d/sudo-i)' "$full" -v
+check 'sudo-i without fido: summary looks good' 0 '✓ FIDO sudo setup looks good (' "$full"
 pam sudo-i '@include sudo'
 check 'sudo-i delegating to sudo is OK' 0 \
     '✓ /etc/pam.d/sudo-i uses FIDO before the password (via /etc/pam.d/sudo)' "$full" -v
@@ -404,12 +415,18 @@ check 'a user with one key: register a backup' 0 \
 check 'one-key row' 0 '  bob          1 key   es256  +presence  KH3' "$full"
 
 mappings_ok
+# No key for you is a lack of a user, not a problem: a V=1 note only.
 out=$(DOCTOR_ROOT=$full DOCTOR_USER=carol sh "$DOCTOR" 2>&1); code=$?
-if [ "$code" -eq 0 ] &&
-   printf '%s\n' "$out" | grep -qF '! No key registered for carol (you): FIDO falls back to the password for you'; then
-    pass 'you without a key: a warning'
+if [ "$code" -eq 0 ] && ! printf '%s\n' "$out" | grep -qF 'carol'; then
+    pass 'you without a key: quiet'
 else
-    fail 'you without a key: a warning' "exit $code"
+    fail 'you without a key: quiet' "exit $code"
+fi
+out=$(DOCTOR_ROOT=$full DOCTOR_USER=carol sh "$DOCTOR" -v 2>&1)
+if printf '%s\n' "$out" | grep -qF '· No key registered for carol (you) yet: make enroll adds one'; then
+    pass 'you without a key: a note in V=1'
+else
+    fail 'you without a key: a note in V=1' 'no note'
 fi
 out=$(env -u DOCTOR_USER DOCTOR_ROOT=$full SUDO_USER=bob sh "$DOCTOR" 2>&1)
 if printf '%s\n' "$out" | grep -qF '  bob (you)'; then
@@ -428,12 +445,41 @@ printf 'alice:%s\nbob:%s:%s\nalice:%s\n' "$key1" "$key3" "$key4" "$key2" > "$map
 check 'duplicate user lines warn' 0 \
     '! alice has 2 lines in /etc/u2f_mappings: keep one line per user' "$full"
 
+# No users yet (empty or missing file) is not a problem: quiet, V=1 note.
 printf '%s\n' '# alice:x' '' > "$maps"
-check 'only comments: no keys at all fails' 1 \
-    '✗ No keys registered in /etc/u2f_mappings: FIDO always falls back to the password' "$full"
+quiet 'no keys at all: quiet' 'u2f_mappings' "$full"
+check 'no keys at all: a note in V=1' 0 \
+    '· No keys registered in /etc/u2f_mappings yet: make enroll adds one' "$full" -v
 rm "$maps"
-check 'missing mappings file fails' 1 \
-    '✗ /etc/u2f_mappings does not exist: no keys registered, FIDO always falls back to the password' "$full"
+quiet 'missing mappings file: quiet' 'u2f_mappings' "$full"
+check 'missing mappings file: a note in V=1' 0 \
+    '· /etc/u2f_mappings does not exist yet: no keys registered (make enroll creates it)' "$full" -v
+
+# Only flagged when make enroll could not write it. That is only knowable
+# as root (make doctor runs through sudo); DOCTOR_AS_ROOT=1 makes doctor
+# judge writability as the test user instead, on the fake root.
+mappings_ok
+chmod 0444 "$maps"
+if [ "$(id -u)" -ne 0 ]; then
+    out=$(DOCTOR_ROOT=$full DOCTOR_AS_ROOT=1 sh "$DOCTOR" 2>&1); code=$?
+    if [ "$code" -eq 1 ] && printf '%s\n' "$out" | grep -qF \
+        '✗ /etc/u2f_mappings cannot be written: make enroll cannot add keys'; then
+        pass 'unwritable mappings file is flagged'
+    else
+        fail 'unwritable mappings file is flagged' "exit $code"
+    fi
+    quiet 'not root: writability is not judged' 'cannot be written' "$full"
+    rm "$maps"
+    chmod 0555 "$full/etc"
+    out=$(DOCTOR_ROOT=$full DOCTOR_AS_ROOT=1 sh "$DOCTOR" 2>&1); code=$?
+    chmod 0755 "$full/etc"
+    if [ "$code" -eq 1 ] && printf '%s\n' "$out" | grep -qF \
+        '✗ /etc/u2f_mappings cannot be created (/etc is not writable): make enroll cannot add keys'; then
+        pass 'missing file in an unwritable folder is flagged'
+    else
+        fail 'missing file in an unwritable folder is flagged' "exit $code"
+    fi
+fi
 mappings_ok
 chmod 0666 "$maps"
 check 'writable mappings fails' 1 '✗ /etc/u2f_mappings is writable by non-root' "$full"

@@ -74,7 +74,7 @@ These files are edited by hand by the owner; nothing in this repo edits them.
 | `✗ … does not use FIDO` | No `@include fido`: FIDO is never asked. |
 | `✗ … asks for the password before FIDO` | `fido` comes after `common-auth`. |
 | `✗ … has no password fallback` | No `common-auth`. |
-| `! sudo -i asks for the password only` | sudo-i only: FIDO skipped, password works. |
+| `· sudo -i asks for the password only` (`V=1` only) | sudo-i only: FIDO skipped, password works. A choice, not flagged. |
 | `✓ … (via /etc/pam.d/sudo)` | sudo-i includes `sudo`, so it behaves the same. |
 
 Doctor understands `@include NAME` and `auth include|substack NAME`, and
@@ -359,8 +359,9 @@ root), plain `make doctor` says so; `sudo make doctor` shows the table.
 
 | Check | Message |
 |---|---|
-| Exists | `✗ … does not exist: no keys registered, FIDO always falls back to the password` |
+| Exists | Not flagged: a missing file just means nobody is registered yet (`V=1`: `· … does not exist yet`). `make enroll` creates it. |
+| Writable (as root) | `✗ … cannot be written` / `cannot be created`: `make enroll` could not add keys |
 | Root-only | `✗ … is writable by non-root` (or not owned by root) |
-| Any keys at all | `✗ No keys registered in …` |
+| Any keys at all | Not flagged (`V=1`: `· No keys registered in … yet`) |
 | Per user | `! Only 1 key registered for <user>: register a backup key`; `! <user> has 2 lines …: keep one line per user` |
-| You | `! No key registered for <you> (you): FIDO falls back to the password for you` |
+| You | Not flagged (`V=1`: `· No key registered for <you> (you) yet: make enroll adds one`) |

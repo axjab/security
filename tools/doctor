@@ -60,6 +60,12 @@ problem() {
 }
 
 # warning TEXT [HINT]: works, but probably not what you want.
+# detail TEXT: worth knowing, but not worth flagging: shown only with -v.
+detail() {
+    [ "$MODE" = verbose ] || return 0
+    printf '· %s\n' "$1"
+}
+
 # note TEXT: neither a problem nor a warning, just something to know.
 note() {
     [ "$MODE" = packages ] && return 0
@@ -227,7 +233,7 @@ check_sudo_service() {
                 problem "$file does not use FIDO" \
                     'fix: add "@include fido" before "@include common-auth"'
             else
-                warning "sudo -i asks for the password only (no \"@include fido\" in $file)"
+                detail "sudo -i asks for the password only (no \"@include fido\" in $file)"
             fi
             ;;
         *) problem "$file includes neither fido nor common-auth$via" ;;
@@ -462,17 +468,32 @@ check_mappings() {
     file=${file:-/etc/u2f_mappings}
     you=${DOCTOR_USER:-${SUDO_USER:-$(id -un)}}
     [ "$you" != root ] || you=
+    # No file, or no keys in it, just means nobody is registered yet: not a
+    # problem. The one thing flagged is that make enroll could not write it,
+    # which only root can judge (make doctor runs through sudo);
+    # DOCTOR_AS_ROOT=1 lets tests judge it as the test user.
+    as_root=0
+    [ "$(id -u)" -ne 0 ] && [ "${DOCTOR_AS_ROOT:-0}" != 1 ] || as_root=1
     if [ ! -f "$ROOT$file" ]; then
-        problem "$file does not exist: no keys registered, FIDO always falls back to the password"
+        dir=${file%/*}
+        if [ "$as_root" -eq 1 ] && [ ! -w "$ROOT${dir:-/}" ]; then
+            problem "$file cannot be created (${dir:-/} is not writable): make enroll cannot add keys"
+        else
+            detail "$file does not exist yet: no keys registered (make enroll creates it)"
+        fi
         return
     fi
-    # Whoever can write it can register a key of their own, then sudo with it.
+    if [ "$as_root" -eq 1 ] && [ ! -w "$ROOT$file" ]; then
+        problem "$file cannot be written: make enroll cannot add keys"
+    fi
+    # Whoever else can write it can register a key of their own, then sudo
+    # with it: that stays a problem.
     root_only "$file" && ok "$file is root-owned and writable only by root"
     if [ ! -r "$ROOT$file" ]; then
         note "$file is readable by root only: key list skipped (make doctor shows it when sudo works)"
         return
     fi
-    # Lines out: "T table line", "W warning", "E problem".
+    # Lines out: "T table line", "W warning", "N detail".
     report=$(awk -F: -v you="$you" -v file="$file" '
         /^[ \t]*#/ || NF == 0 { next }
         {
@@ -495,7 +516,7 @@ check_mappings() {
         }
         END {
             if (total == 0) {
-                print "E No keys registered in " file ": FIDO always falls back to the password"
+                print "N No keys registered in " file " yet: make enroll adds one"
                 exit
             }
             for (u = 1; u <= users; u++) {
@@ -525,14 +546,14 @@ check_mappings() {
                 if (c == 0) print "W No key registered for " name " (an empty line in " file ")"
             }
             if (you != "" && !(you in lines))
-                print "W No key registered for " you " (you): FIDO falls back to the password for you"
+                print "N No key registered for " you " (you) yet: make enroll adds one"
         }' "$ROOT$file")
     while IFS= read -r line; do
         case $line in
             T\ Registered*) printf '%s%s%s\n' "$BOLD" "${line#T }" "$RESET" ;;
             T\ *) printf '%s\n' "${line#T }" | sed "s/ (you)/ $GREEN(you)$RESET/" ;;
             W\ *) warning "${line#W }" ;;
-            E\ *) problem "${line#E }" ;;
+            N\ *) detail "${line#N }" ;;
         esac
     done <<EOF
 $report
