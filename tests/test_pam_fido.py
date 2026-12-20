@@ -165,6 +165,19 @@ run('lockout guard: default=2 overjump skips password, refuses',
     gate=1, password=True, expect_success=False, expect_trace=['gate'],
     mutate=overjump)
 
+
+def overjump3(text):
+    return overjump(text).replace('default=2]', 'default=3]', 1)
+
+
+# Danger guard: one more and the jump also skips pam_deny, landing on
+# pam_permit. With no key and a WRONG password, sudo is granted: no
+# authentication at all. This documents real PAM behaviour (docs/FLOW.md,
+# step 3); if it ever stops holding, revisit those docs.
+run('danger guard: default=3 overjump grants sudo with no password',
+    gate=1, password=False, expect_success=True, expect_trace=['gate'],
+    mutate=overjump3)
+
 if FAILURES:
     print(f'{len(FAILURES)} failed')
     sys.exit(1)
