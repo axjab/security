@@ -179,12 +179,20 @@ BUILD_DIR ?= build
 
 build: ## Build the Go fido-auth into build/ (needs go; nothing is installed)
 	@mkdir -p "$(BUILD_DIR)"
-	@CGO_ENABLED=0 GOTOOLCHAIN=local go build -trimpath -buildvcs=false \
+	@sh tools/spin "Building fido-auth" env CGO_ENABLED=0 GOTOOLCHAIN=local \
+		go build -trimpath -buildvcs=false \
 		-ldflags='-s -w' -o "$(BUILD_DIR)/fido-auth" ./cmd/fido-auth
 ```
 
-- Variables set at the start of a command line (`CGO_ENABLED=0 ...`) apply
-  to that one command only.
+- `tools/spin MESSAGE COMMAND...` runs the command with a spinner and the
+  elapsed time, then prints `Building fido-auth: done (9s)` (or `failed`,
+  with the command's output). It animates only on a terminal; in a pipe, a
+  log or a test it just runs the command, adding nothing. `make shell` uses
+  it for the image build too. It is never used for steps that ask for
+  something (apt-get, sudo, touching a key): those show their own prompts.
+- `env VAR=value command` sets the variables for that one command, like
+  `VAR=value command` would without `env` (here the command is `tools/spin`,
+  which then runs `env`).
 - `CGO_ENABLED=0`: a static binary, with no C library needed at runtime.
 - `GOTOOLCHAIN=local`: use the installed Go; never download another one.
 - `-trimpath -buildvcs=false`: no local paths or git details baked in.

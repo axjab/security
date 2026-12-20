@@ -28,7 +28,9 @@ build: ## Build the Go fido-auth into build/ (needs go; nothing is installed)
 		echo "Cannot create $(BUILD_DIR) (read-only checkout?)." >&2; \
 		echo "Build elsewhere, e.g.: make install BUILD_DIR=/tmp/build" >&2; \
 		exit 1; }
-	@CGO_ENABLED=0 GOTOOLCHAIN=local $(GO) build -trimpath -buildvcs=false \
+	@# tools/spin animates on a terminal; elsewhere it just runs the command.
+	@sh tools/spin "Building fido-auth" env CGO_ENABLED=0 GOTOOLCHAIN=local \
+		$(GO) build -trimpath -buildvcs=false \
 		-ldflags='-s -w' -o "$(BUILD_DIR)/fido-auth" ./cmd/fido-auth
 	@echo "Built $(BUILD_DIR)/fido-auth"
 
@@ -44,7 +46,7 @@ FIDO2_TOKEN ?= fido2-token
 .PHONY: shell container
 container: shell  # old name, kept as an alias
 shell: ## Open a throwaway Debian 13 shell with your FIDO keys (plug them in first; RUN_AS=root for root; password: tester)
-	$(ENGINE) build -q -t $(IMAGE) tools/container
+	@sh tools/spin "Building the test image" $(ENGINE) build -q -t $(IMAGE) tools/container
 	@# Every FIDO key on the host goes in (--device). The image's entrypoint
 	@# gives RUN_AS access to them, then becomes RUN_AS.
 	@# The shell's exit code is that of your last command; ignore it.
