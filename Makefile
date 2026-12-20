@@ -14,6 +14,7 @@ help: ## Show available commands
 test: ## Run offline tests (read-only; no sudo or key needed)
 	@status=0; \
 	for t in tests/test_*.py tests/test_*.sh; do \
+		[ -e "$$t" ] || continue; \
 		echo "== $$t"; \
 		case $$t in *.py) run=python3 ;; *) run=sh ;; esac; \
 		$$run "$$t" || { echo "FAIL $$t"; status=1; }; \
