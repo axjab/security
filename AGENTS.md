@@ -15,6 +15,9 @@ Mistakes here can lock the owner out of `sudo`.
 
 - Never run `make deps` (it calls `sudo apt-get`) except with `SUDO=echo`,
   which only prints the command. Same for any future target that uses sudo.
+- Never run `make install` or `make uninstall` (or `tools/install`,
+  `tools/uninstall`) except on a fake root: `make install SUDO= ROOT=<temp
+  dir>`, or `--root <temp dir>`. Dry runs with `make -n` are fine.
   Inside the `make container` shell these rules are relaxed: it is
   disposable, so sudo targets may be run there. Never on the host.
 - Never run `install.sh --apply`, `yubikey-touch/install.sh`, `sudo`, `ykman`,
@@ -53,6 +56,7 @@ Mistakes here can lock the owner out of `sudo`.
 | `TESTING.md` | – | Manual hardware checklist; update when behaviour changes. |
 | `Makefile` | – | Main interface: install, uninstall, test, everything. |
 | `tools/container/` | – | Disposable Debian 13 image behind `make container`. User `tester`, password sudo (never `NOPASSWD`: it would skip PAM). |
+| `tools/install`, `tools/uninstall` | – | Behind `make install` / `make uninstall`. `--root DIR` for a fake root. Install puts `fido` last; uninstall refuses while anything includes `fido`, then removes it first. Both back up to `/var/backups/security-fido/`. |
 | `tools/doctor` | – | Read-only health check behind `make doctor`. `DOCTOR_ROOT` fakes `/` for tests. |
 | `yubikey-touch/` | `usr/` tree | Disabled by the owner; kept for possible future use. Do not delete, extend, or wire into `make`. |
 | `.pkg/packages/core-sec/` | – | Draft Debian package metadata. Deferred: leave until the end. |
