@@ -32,6 +32,11 @@ Mistakes here can lock the owner out of `sudo`.
   - The terminal is always restored (raw mode, echo) on every exit path.
 - PAM jump counts (`default=N`) in `fido` must be rechecked whenever rules are
   added, removed, or reordered.
+- Verified on Debian 13: if `sudo` includes `fido` and `/etc/pam.d/fido` is
+  missing, or a jump in it lands past its last rule, sudo refuses even the
+  correct password. Install: create `fido` before adding `@include fido`.
+  Uninstall: remove `@include fido` before removing `fido`. See
+  docs/FLOW.md, step 3.
 
 ## Files
 

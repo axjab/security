@@ -61,3 +61,47 @@ These files are edited by hand by the owner; nothing in this repo edits them.
 
 Doctor understands `@include NAME` and `auth include|substack NAME`, and
 ignores commented-out lines.
+
+## 3. `/etc/pam.d/fido`
+
+The file `sudo` pulls in with `@include fido`. It holds two rules:
+
+```
+auth [success=ignore default=1] pam_exec.so quiet quiet_log /usr/local/libexec/fido-prompt 9
+auth [success=done   default=ignore] pam_exec.so quiet quiet_log /usr/local/libexec/fido-auth
+```
+
+1. **Gate** (`fido-prompt`, step 4). Success: go on to rule 2. Anything
+   else: `default=1` skips one rule, i.e. rule 2, leaving the file.
+2. **Auth** (`fido-auth`, step 5). Success: `done`, sudo is authenticated.
+   Anything else: `ignore`, leave the file and continue to `common-auth`.
+
+Either way, a failure ends up at the password prompt.
+
+### What PAM does when this file is wrong
+
+Verified against the real libpam on Debian 13 (2026-12-20), with `sudo`
+doing `@include fido` then the password:
+
+| `/etc/pam.d/fido` | Correct password | Result |
+|---|---|---|
+| Missing | refused, `System error` | **sudo broken** |
+| A jump past its last rule (e.g. `default=2`) | refused, `Permission denied` | **sudo broken** |
+| Only comments, no rules | accepted | FIDO off, password works |
+| As above (`default=1`) | accepted; wrong password refused | correct |
+
+So two mistakes lock you out of `sudo` entirely, even with the right
+password:
+
+- **Never remove `/etc/pam.d/fido` while `sudo` still includes it.** On
+  uninstall, remove the `@include fido` line first. On install, create the
+  file first.
+- **Recount the jumps** whenever a rule is added or removed.
+
+**Checked:** `make doctor`, section "/etc/pam.d/fido":
+
+| Line | Checks |
+|---|---|
+| `fido` | Exists. If missing while `sudo` includes it: `sudo is BROKEN`. |
+| `fido rules` | Only `auth` rules; no `sufficient` or `pam_permit` (shortcuts to success without a key); no jump past the last rule. |
+| `fido copy` | Byte-identical to the repo's `fido`. |

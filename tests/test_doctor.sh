@@ -41,7 +41,11 @@ pam() {  # pam NAME LINE...: write a PAM service file into the full fake root
     printf '%s\n' '#%PAM-1.0' "$@" > "$full/etc/pam.d/$name"
 }
 pam sudo '@include fido' '@include common-auth' '@include common-account'
+REPO=$(cd -- "$(dirname -- "$0")/.." && pwd)
+cp "$REPO/fido" "$full/etc/pam.d/fido"
 check 'complete system passes' 0 'All checks passed.' "$full"
+check 'repo fido file passes the rule checks' 0 'OK    fido rules     2 auth rules, jumps stay inside the file' "$full"
+check 'installed fido matches repo' 0 'OK    fido copy      matches the repo' "$full"
 check 'module path shown without fake root' 0 \
     '/usr/lib/x86_64-linux-gnu/security/pam_u2f.so' "$full"
 
@@ -78,5 +82,39 @@ pam sudo-i '@include fido' '@include common-auth'
 check 'sudo-i with fido first is OK' 0 'OK    sudo-i         fido before common-auth' "$full"
 rm "$full/etc/pam.d/sudo-i"
 check 'absent sudo-i is fine' 0 'OK    sudo-i         not present' "$full"
+
+# Step 3: /etc/pam.d/fido. Verified against real libpam (2026-12-20): a
+# missing fido, or a jump past its last rule, breaks sudo even with the
+# right password. A fido with no rules is skipped: password still works.
+fido=$full/etc/pam.d/fido
+rm "$fido"
+check 'missing fido included by sudo is flagged as broken' 1 \
+    'FAIL  fido           /etc/pam.d/fido missing but included: sudo is BROKEN' "$full"
+pam sudo '@include common-auth'
+check 'missing fido not included: only not installed' 1 \
+    'FAIL  fido           /etc/pam.d/fido not installed' "$full"
+pam sudo '@include fido' '@include common-auth'
+
+printf '# only comments\n' > "$fido"
+check 'fido without auth rules fails, password still works' 1 \
+    'FAIL  fido rules     no auth rules (FIDO is never asked; password still works)' "$full"
+
+bad() {  # bad NAME TEXT LINE...: fido with these rules must fail with TEXT
+    name=$1 text=$2; shift 2
+    printf '%s\n' "$@" > "$fido"
+    check "$name" 1 "FAIL  fido rules     $text" "$full"
+}
+bad 'sufficient rule fails' 'rule 2 uses sufficient' \
+    'auth [success=ignore default=1] pam_exec.so /x' 'auth sufficient pam_u2f.so'
+bad 'pam_permit fails' 'rule 1 uses pam_permit' 'auth required pam_permit.so'
+bad 'jump past the end is flagged as broken' 'rule 1 jumps 2, past the last rule: sudo is BROKEN' \
+    'auth [success=ignore default=2] pam_exec.so /x' \
+    'auth [success=done default=ignore] pam_exec.so /y'
+bad 'non-auth rule fails' 'rule 2 is not an auth rule' \
+    'auth [success=done default=ignore] pam_exec.so /y' 'session optional pam_exec.so /z'
+
+sed 's/default=1/default=ignore/' "$REPO/fido" > "$fido"
+check 'edited fido differs from repo' 1 'FAIL  fido copy      differs from the repo' "$full"
+cp "$REPO/fido" "$fido"
 
 exit $status
