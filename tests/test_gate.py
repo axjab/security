@@ -6,24 +6,38 @@ import pty
 import subprocess
 import tempfile
 import termios
+import threading
 import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+NEVER = None  # device never appears during the scenario
 
 
-def scenario(name, key_delay, ready_delay, expected, interrupt=False):
+def wait_for_raw_mode(slave, proc, name):
+    # Ctrl+C is only readable as a byte once the gate has cleared ISIG/ICANON;
+    # before that the line discipline would swallow it. Wait for that state
+    # instead of guessing a start-up delay.
+    deadline = time.monotonic() + 3
+    while termios.tcgetattr(slave)[3] & termios.ICANON:
+        if proc.poll() is not None or time.monotonic() > deadline:
+            proc.kill()
+            raise AssertionError((name, 'gate never entered raw mode'))
+        time.sleep(.005)
+
+
+def scenario(name, key_delay, ready_delay, expected, interrupt=False, timeout=9):
     with tempfile.TemporaryDirectory(prefix='fido-gate-test-') as td:
         d = pathlib.Path(td)
+        key_flag, ready_flag = d / 'key-present', d / 'fido-ready'
+        # sh mocks using only the test builtin: no interpreter start-up per
+        # poll, and device state is set by the test, not by wall-clock time.
         lsusb = d / 'lsusb'
-        lsusb.write_text('#!/usr/bin/python3\nimport os,sys,time\n'
-                         'sys.exit(0 if time.monotonic()-float(os.environ["TEST_START"]) >= '
-                         'float(os.environ["TEST_KEY_DELAY"]) else 1)\n')
+        lsusb.write_text(f'#!/bin/sh\n[ -e "{key_flag}" ]\n')
         lsusb.chmod(0o755)
         fido = d / 'fido2-token'
-        fido.write_text('#!/usr/bin/python3\nimport os,time\n'
-                        'if time.monotonic()-float(os.environ["TEST_START"]) >= '
-                        'float(os.environ["TEST_READY_DELAY"]):\n'
-                        '    print("/dev/hidraw5: vendor=0x1050, product=0x0407 (Yubico)")\n')
+        fido.write_text(f'#!/bin/sh\nif [ -e "{ready_flag}" ]; then\n'
+                        '    echo "/dev/hidraw5: vendor=0x1050, product=0x0407 (Yubico)"\n'
+                        'fi\n')
         fido.chmod(0o755)
         gate = d / 'fido-prompt'
         gate.write_text((ROOT / 'fido-prompt').read_text()
@@ -34,17 +48,31 @@ def scenario(name, key_delay, ready_delay, expected, interrupt=False):
         master, slave = pty.openpty()
         old = termios.tcgetattr(slave)
         env = os.environ.copy()
-        env.update(PAM_TTY=os.ttyname(slave), TEST_START=str(time.monotonic()),
-                   TEST_KEY_DELAY=str(key_delay), TEST_READY_DELAY=str(ready_delay))
-        proc = subprocess.Popen((str(gate), '9'), env=env)
+        env.update(PAM_TTY=os.ttyname(slave))
+        timers = []
+        for delay, flag in ((key_delay, key_flag), (ready_delay, ready_flag)):
+            if delay == 0:
+                flag.touch()
+            elif delay is not NEVER:
+                timers.append(threading.Timer(delay, flag.touch))
+        proc = subprocess.Popen((str(gate), str(timeout)), env=env)
+        for t in timers:
+            t.start()
         if interrupt:
-            time.sleep(.15)
+            wait_for_raw_mode(slave, proc, name)
             os.write(master, b'\x03')
+        # The real gate (POLL_INTERVAL=0.25) gives up after `timeout` seconds.
+        # Here sleeps are 12.5x shorter, so the gate must finish well within
+        # its own advertised budget; +1s covers start-up. Exceeding it means
+        # the gate is stuck or no longer bounded by its tick count.
         try:
-            ret = proc.wait(timeout=3)
+            ret = proc.wait(timeout=timeout + 1)
         except subprocess.TimeoutExpired:
             proc.kill()
             raise AssertionError((name, 'gate stuck'))
+        finally:
+            for t in timers:
+                t.cancel()
         assert ret == expected, (name, ret, expected)
         assert termios.tcgetattr(slave) == old, (name, 'TTY not restored')
         os.close(master)
@@ -54,6 +82,8 @@ def scenario(name, key_delay, ready_delay, expected, interrupt=False):
 
 scenario('preinserted YubiKey detected', 0, 0, 0)
 scenario('hotplug waits for FIDO HID readiness', .08, .25, 0)
-scenario('absent key falls back to password', 5, 5, 1)
-scenario('enumerated USB but missing FIDO HID falls back', .02, 5, 1)
-scenario('Ctrl+C during key insertion falls back', 5, 5, 130, True)
+# Fallback scenarios run the full countdown; timeout 2 (8 ticks) still covers
+# the per-second countdown redraw and expiry without paying for 36 ticks.
+scenario('absent key falls back to password', NEVER, NEVER, 1, timeout=2)
+scenario('enumerated USB but missing FIDO HID falls back', .02, NEVER, 1, timeout=2)
+scenario('Ctrl+C during key insertion falls back', NEVER, NEVER, 130, True)
