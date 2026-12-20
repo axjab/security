@@ -1,0 +1,738 @@
+#!/bin/sh
+# Read-only health check for the FIDO sudo setup. Run via `make doctor`.
+# Never writes files, never calls sudo, never touches a key.
+#
+# DOCTOR_ROOT prefixes every checked path; tests point it at a fake tree.
+#
+# Usage: doctor                     problems only, then one summary line
+#        doctor -v                  every check, grouped by step
+#        doctor --missing-packages  only print missing Debian packages
+#                                   (one line, may be empty; used by make install)
+#        doctor --check-lockout     exit 1, with recovery steps, if a PAM
+#                                   service includes fido but it is missing:
+#                                   then sudo itself is broken (used by make
+#                                   install, before it calls sudo)
+# Exit: 0 if no problems (warnings allowed), 1 otherwise.
+
+ROOT=${DOCTOR_ROOT:-}
+REPO=$(cd -- "$(dirname -- "$0")/.." && pwd)
+MODE=short
+# --build-dir DIR: where make built fido-auth. An argument, because sudo
+# drops environment variables such as BUILD_DIR (make doctor uses sudo).
+usage() {
+    echo "usage: $0 [-v | --missing-packages | --check-lockout] [--build-dir DIR]" >&2
+    exit 2
+}
+while [ $# -gt 0 ]; do
+    case $1 in
+        -v) MODE=verbose ;;
+        --missing-packages) MODE=packages ;;
+        --check-lockout) MODE=lockout ;;
+        --build-dir) [ $# -ge 2 ] || usage; BUILD_DIR=$2; shift ;;
+        *) usage ;;
+    esac
+    shift
+done
+# End with an empty line, so the next prompt stands apart (not in the
+# machine-read modes). On every exit, including errors.
+case $MODE in short|verbose) trap 'echo' EXIT ;; esac
+
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
+    GREEN=$(printf '\033[32m') RED=$(printf '\033[31m')
+    YELLOW=$(printf '\033[33m') BOLD=$(printf '\033[1m') RESET=$(printf '\033[0m')
+else
+    GREEN= RED= YELLOW= BOLD= RESET=
+fi
+
+checks=0 problems=0 warnings=0
+missing_packages=
+
+# out KIND LINE: with -v, print now (in step order). Otherwise collect:
+# KIND info (connected keys, registered keys) is printed first, KIND
+# finding (problems, warnings) after it, then the summary.
+NL='
+'
+INFO= FINDINGS=
+out() {
+    if [ "$MODE" = verbose ]; then
+        printf '%s\n' "$2"
+    elif [ "$1" = info ]; then
+        INFO=$INFO$2$NL
+    else
+        FINDINGS=$FINDINGS$2$NL
+    fi
+}
+
+# ok TEXT: a passed check; shown only with -v.
+ok() {
+    checks=$((checks + 1))
+    [ "$MODE" = verbose ] && printf '%s✓%s %s\n' "$GREEN" "$RESET" "$1"
+    return 0
+}
+
+# problem TEXT [HINT]: a failed check. HINT is a "fix: ..." or "see: ..." line.
+problem() {
+    checks=$((checks + 1)) problems=$((problems + 1))
+    [ "$MODE" = packages ] && return 0
+    out finding "$RED✗$RESET $1"
+    [ -z "${2:-}" ] || out finding "    $2"
+}
+
+# warning TEXT [HINT]: works, but probably not what you want.
+# detail TEXT: worth knowing, but not worth flagging: shown only with -v.
+detail() {
+    [ "$MODE" = verbose ] || return 0
+    printf '· %s\n' "$1"
+}
+
+# note TEXT: neither a problem nor a warning, just something to know.
+note() {
+    [ "$MODE" = packages ] && return 0
+    out info "· $1"
+}
+
+warning() {
+    checks=$((checks + 1)) warnings=$((warnings + 1))
+    [ "$MODE" = packages ] && return 0
+    out finding "$YELLOW!$RESET $1"
+    [ -z "${2:-}" ] || out finding "    $2"
+}
+
+# without_comments FILE: FILE minus whole-line comments and blank lines.
+# The #! line stays. Trailing comments stay too: in a shell script a `#`
+# mid-line can be code, so ignoring it could hide a real change.
+without_comments() {
+    awk 'NR == 1 && /^#!/ { print; next } /^[ \t]*(#|$)/ { next } { print }' "$1"
+}
+
+# compare_copy INSTALLED REPO_FILE NAME: ok if identical, warning if only
+# comments differ, problem otherwise. NAME starts the message.
+compare_copy() {
+    if cmp -s "$ROOT$1" "$2"; then
+        ok "$3 matches the repo"
+    elif [ "$(without_comments "$ROOT$1")" = "$(without_comments "$2")" ]; then
+        warning "$3 differs from the repo in comments only" "see: diff $2 $1"
+    else
+        problem "$3 differs from the repo" "see: diff $2 $1"
+    fi
+}
+
+first_section=1
+section() {
+    [ "$MODE" = verbose ] || return 0
+    [ "$first_section" -eq 1 ] || echo
+    first_section=0
+    printf '== %s\n' "$1"
+}
+
+# missing NAME PACKAGE: a missing dependency. Listed one by one only with
+# -v; all missing packages are reported together by check_dependencies.
+missing() {
+    checks=$((checks + 1))
+    [ "$MODE" = verbose ] &&
+        printf '%s✗%s %s: not found (package %s)\n' "$RED" "$RESET" "$1" "$2"
+    case " $missing_packages " in
+        *" $2 "*) ;;
+        *) missing_packages="$missing_packages $2" ;;
+    esac
+}
+
+# check_program NAME PACKAGE: NAME must be an executable in /usr/bin.
+check_program() {
+    if [ -x "$ROOT/usr/bin/$1" ]; then
+        ok "$1: /usr/bin/$1"
+    else
+        missing "$1" "$2"
+    fi
+}
+
+# check_pam_module NAME PACKAGE: NAME must exist in a PAM module directory.
+check_pam_module() {
+    for dir in "$ROOT"/usr/lib/*/security "$ROOT"/usr/lib/security; do
+        if [ -f "$dir/$1" ]; then
+            ok "$1: ${dir#"$ROOT"}/$1"
+            return
+        fi
+    done
+    missing "$1" "$2"
+}
+
+check_dependencies() {
+    section 'Dependencies'
+    check_pam_module pam_u2f.so libpam-u2f
+    check_pam_module pam_exec.so libpam-modules
+    check_program pamtester pamtester
+    check_program fido2-token fido2-tools
+    check_program pamu2fcfg pamu2fcfg    # registers keys: make enroll
+    for tool in stty dd timeout sleep; do
+        check_program "$tool" coreutils
+    done
+    check_program grep grep
+    if [ -n "$missing_packages" ]; then
+        problems=$((problems + 1))
+        [ "$MODE" = packages ] && return
+        out finding "$RED✗$RESET Missing packages:$missing_packages"
+        out finding '    fix: make install (installs missing packages first)'
+    fi
+}
+
+# pam_includes FILE: the services FILE pulls in, in order, one per line.
+# Understands `@include NAME` and `auth include|substack NAME`.
+pam_includes() {
+    sed 's/#.*//' "$1" | awk '
+        $1 == "@include" { print $2; next }
+        $1 == "auth" && ($2 == "include" || $2 == "substack") { print $3 }'
+}
+
+# fido_users: the PAM services that pull in fido, any rule type, space
+# separated. Same rule as tools/uninstall: if fido is missing, each of
+# these fails (verified for auth and account includes).
+fido_users() {
+    users=
+    for f in "$ROOT"/etc/pam.d/*; do
+        [ -f "$f" ] && [ "${f##*/}" != fido ] || continue
+        if sed 's/#.*//' "$f" | awk '
+            $1 == "@include" && $2 == "fido" { found = 1 }
+            ($2 == "include" || $2 == "substack") && $3 == "fido" { found = 1 }
+            END { exit !found }'; then
+            users="$users ${f#"$ROOT"}"
+        fi
+    done
+    printf '%s\n' "${users# }"
+}
+
+# pam_verdict SERVICE: one of ok, after, nofallback, nofido, delegates, none.
+# The password step is common-auth on Debian, system-auth on Arch (CachyOS);
+pam_verdict() {
+    n=0 fido=0 common=0 delegate=0
+    for service in $(pam_includes "$ROOT/etc/pam.d/$1"); do
+        n=$((n + 1))
+        case $service in
+            fido) [ "$fido" -ne 0 ] || fido=$n ;;
+            common-auth | system-auth) [ "$common" -ne 0 ] || common=$n ;;
+            sudo) [ "$delegate" -ne 0 ] || delegate=$n ;;
+        esac
+    done
+    if [ "$fido" -ne 0 ] && [ "$common" -ne 0 ]; then
+        if [ "$fido" -lt "$common" ]; then echo ok; else echo after; fi
+    elif [ "$fido" -ne 0 ]; then
+        echo nofallback
+    elif [ "$common" -ne 0 ]; then
+        echo nofido
+    elif [ "$delegate" -ne 0 ]; then
+        echo delegates
+    else
+        echo none
+    fi
+}
+
+# check_sudo_service SERVICE: step 2, how SERVICE reaches FIDO.
+# A missing fido include fails for sudo, but only warns for sudo-i:
+# it is safe (password still asked) yet `sudo -i` skips FIDO.
+check_sudo_service() {
+    file=/etc/pam.d/$1
+    via=
+    if [ ! -f "$ROOT$file" ]; then
+        if [ "$1" = sudo ]; then problem "$file not found"; else ok "$file not present"; fi
+        return
+    fi
+    verdict=$(pam_verdict "$1")
+    target=$1
+    if [ "$verdict" = delegates ] && [ "$1" != sudo ] &&
+       [ -f "$ROOT/etc/pam.d/sudo" ]; then
+        verdict=$(pam_verdict sudo)
+        target=sudo
+        via=' (via /etc/pam.d/sudo)'
+    fi
+    # Name the lines the way this file writes them: Arch's sudo says
+    # "auth include system-auth", Debian's "@include common-auth".
+    if grep -qE '^[[:space:]]*auth[[:space:]]+include[[:space:]]+system-auth' "$ROOT/etc/pam.d/$target" 2>/dev/null; then
+        fido_line='"auth include fido"' pass_line='"auth include system-auth"'
+    else
+        fido_line='"@include fido"' pass_line='"@include common-auth"'
+    fi
+    case $verdict in
+        ok) ok "$file uses FIDO before the password$via" ;;
+        after) problem "$file asks for the password before FIDO$via" \
+            "fix: move $fido_line above $pass_line" ;;
+        nofallback) problem "$file has no password fallback$via" \
+            'fix: add "@include common-auth" (Debian) or "auth include system-auth" (Arch) after the fido line' ;;
+        nofido)
+            if [ "$1" = sudo ]; then
+                problem "$file does not use FIDO" \
+                    "fix: add $fido_line before $pass_line"
+            else
+                detail "sudo -i asks for the password only (no \"@include fido\" in $file)"
+            fi
+            ;;
+        *) problem "$file includes neither fido nor common-auth / system-auth$via" ;;
+    esac
+}
+
+# fido_rule_problems FILE: print one "fail TEXT" line per rule problem, or
+# "ok TEXT" if there is none. Rules: only auth rules, no shortcut to
+# success (sufficient, pam_permit), and no jump past the last rule.
+fido_rule_problems() {
+    sed 's/#.*//' "$1" | awk '
+        NF == 0 { next }
+        {
+            n++
+            type[n] = $1
+            rest = $0
+            sub(/^[ \t]*[^ \t]+[ \t]+/, "", rest)
+            if (substr(rest, 1, 1) == "[") {
+                end = index(rest, "]")
+                control[n] = substr(rest, 2, end - 2)
+                rest = substr(rest, end + 1)
+            } else {
+                split(rest, word, " ")
+                control[n] = word[1]
+                rest = substr(rest, length(word[1]) + 1)
+            }
+            split(rest, word, " ")
+            module[n] = word[1]
+            for (f = 1; f <= NF; f++) {
+                if ($f ~ /\/fido-auth$/) helper[n] = "auth"
+                if ($f ~ /\/fido-prompt$/) helper[n] = "gate"
+                if ($f == "seteuid") seteuid[n] = 1
+            }
+        }
+        END {
+            if (n == 0) { print "none"; exit }
+            bad = 0
+            for (i = 1; i <= n; i++) {
+                if (type[i] != "auth") { print "fail rule " i " is not an auth rule"; bad++ }
+                if (control[i] == "sufficient") { print "fail rule " i " uses sufficient"; bad++ }
+                if (module[i] ~ /pam_permit/) { print "fail rule " i " uses pam_permit"; bad++ }
+                # pam_exec runs its program as the caller'"'"'s REAL user (you,
+                # under sudo) unless the rule says seteuid.
+                if (helper[i] == "auth" && !seteuid[i]) {
+                    print "fail rule " i " runs fido-auth without seteuid: it runs as you, refuses, and FIDO silently falls back to the password"; bad++
+                }
+                if (helper[i] == "gate" && !seteuid[i])
+                    print "warn rule " i " runs the gate without seteuid: it runs as you and may not see the key"
+                pairs = split(control[i], pair, " ")
+                for (p = 1; p <= pairs; p++) {
+                    jump = pair[p]
+                    sub(/^[^=]*=/, "", jump)
+                    if (jump ~ /^[0-9]+$/ && i + jump > n) {
+                        print "fail rule " i " jumps " jump ", past the last rule: DANGEROUS, it jumps into common-auth and can lock sudo or skip the password"; bad++
+                    }
+                }
+            }
+            if (bad == 0) print "ok " n " auth rules, jumps stay inside the file"
+        }'
+}
+
+# check_fido_service: step 3, /etc/pam.d/fido itself.
+check_fido_service() {
+    file=/etc/pam.d/fido
+    if [ ! -f "$ROOT$file" ]; then
+        users=$(fido_users)
+        if [ -n "$users" ]; then
+            problem "$file is missing, but $(echo "$users" | sed 's/ /, /g') includes it: sudo is BROKEN" \
+                'fix: restore it (make install), or remove the "@include fido" lines (keep a root shell open)'
+        else
+            problem "$file is not installed"
+        fi
+        return
+    fi
+    ok "$file installed"
+    # A here-document, not a pipe: a pipe would run the loop in a subshell
+    # and lose the counts.
+    results=$(fido_rule_problems "$ROOT$file")
+    while read -r verdict text; do
+        case $verdict in
+            ok) ok "$file: $text" ;;
+            none) problem "$file has no auth rules: FIDO is never asked (password still works)" ;;
+            warn) warning "$file: $text" ;;
+            *) problem "$file: $text" ;;
+        esac
+    done <<EOF
+$results
+EOF
+    compare_copy "$file" "$REPO/pam/fido" "$file"
+}
+
+# root_only PATH: problem unless PATH is owned by root and not group/other
+# writable. Returns 1 on a problem.
+OWNER_UID=${DOCTOR_OWNER_UID:-0}
+root_only() {
+    set -- "$1" "$(stat -c '%u %a' "$ROOT$1" 2>/dev/null)"
+    [ -n "$2" ] || { problem "$1 cannot be read"; return 1; }
+    uid=${2% *} mode=${2#* }
+    if [ "$uid" -ne "$OWNER_UID" ]; then
+        problem "$1 is not owned by root (uid $uid)"
+        return 1
+    fi
+    if [ $((0$mode & 022)) -ne 0 ]; then
+        problem "$1 is writable by non-root (mode $mode): whoever can write it can run code as root on every sudo"
+        return 1
+    fi
+}
+
+# check_gate: step 4, /usr/local/libexec/fido-prompt.
+check_gate() {
+    file=/usr/local/libexec/fido-prompt
+    if [ ! -f "$ROOT$file" ] || [ ! -x "$ROOT$file" ]; then
+        problem "The gate ($file) is not installed: FIDO is skipped, the password still works"
+    else
+        ok "Gate installed: $file"
+        root_only /usr/local/libexec && root_only "$file" &&
+            ok 'Gate is root-owned and writable only by root'
+        compare_copy "$file" "$REPO/pam/fido-prompt" 'The gate'
+    fi
+    # The timeout is the argument after fido-prompt in /etc/pam.d/fido.
+    [ -f "$ROOT/etc/pam.d/fido" ] || return
+    timeout=$(sed 's/#.*//' "$ROOT/etc/pam.d/fido" | awk '
+        { for (i = 1; i <= NF; i++) if ($i ~ /\/fido-prompt$/) { print (i < NF ? $(i + 1) : ""); exit } }')
+    case $timeout in
+        [1-9]|[12][0-9]|30) ok "Gate timeout: $timeout seconds" ;;
+        '') problem 'Gate timeout missing in /etc/pam.d/fido (want 1-30): FIDO is always skipped' ;;
+        *) problem "Gate timeout \"$timeout\" in /etc/pam.d/fido is not 1-30: FIDO is always skipped" ;;
+    esac
+}
+
+# check_auth_helper: step 5, /usr/local/libexec/fido-auth. Like the gate,
+# it runs as root on every sudo; a missing one is skipped (verified).
+# DOCTOR_FIDO_AUTH names the build to compare with (default: fido-auth in
+# $BUILD_DIR, as make uses it, else the repo's build/).
+check_auth_helper() {
+    file=/usr/local/libexec/fido-auth
+    if [ ! -f "$ROOT$file" ] || [ ! -x "$ROOT$file" ]; then
+        problem "The auth helper ($file) is not installed: FIDO is skipped, the password still works"
+        return
+    fi
+    ok "Auth helper installed: $file"
+    root_only /usr/local/libexec && root_only "$file" &&
+        ok 'Auth helper is root-owned and writable only by root'
+    # It is the Go program from `make build`, compared byte for byte.
+    built=${DOCTOR_FIDO_AUTH:-${BUILD_DIR:-$REPO/build}/fido-auth}
+    if [ "$(head -c 2 "$ROOT$file")" = '#!' ]; then
+        problem 'The auth helper is still the old Python script' 'fix: make install'
+    elif [ ! -f "$built" ]; then
+        warning 'Cannot compare the auth helper: fido-auth is not built' 'fix: make build'
+    elif cmp -s "$ROOT$file" "$built"; then
+        ok 'The auth helper matches the built fido-auth'
+    else
+        problem 'The auth helper differs from the built fido-auth' 'fix: make install'
+    fi
+}
+
+# check_u2f_options FILE: step 6, pam_u2f options that weaken or break it.
+# - userpresence=0: no touch asked (pam_u2f docs), so a plugged-in key
+#   alone authenticates: anything running as the user could sudo silently.
+# - pinverification=1, interactive: pam_u2f asks for input that fido-auth
+#   cannot give (pamtester has no input): FIDO always fails. Safe, broken.
+# - nouserok: verified (2026-12-20, real pam_u2f): a user without a key is
+#   still refused with one rule (pam_u2f returns IGNORE). Harmless, but odd.
+check_u2f_options() {
+    opts=$(sed 's/#.*//' "$ROOT$1" | awk '$1 == "auth" { for (i = 4; i <= NF; i++) print $i }')
+    found=0
+    for opt in $opts; do
+        case $opt in
+            userpresence=0)
+                problem "$1: pam_u2f does not ask for a touch (userpresence=0): a plugged-in key is enough"
+                found=1 ;;
+            pinverification=1)
+                warning "$1: pam_u2f asks for a PIN (pinverification=1), which fido-auth can't give: FIDO always falls back to the password"
+                found=1 ;;
+            interactive)
+                warning "$1: pam_u2f waits for Enter (interactive), which fido-auth can't give: FIDO always falls back to the password"
+                found=1 ;;
+            nouserok)
+                warning "$1: nouserok is harmless with one rule (verified: still refused), but drop it"
+                found=1 ;;
+        esac
+    done
+    [ "$found" -eq 1 ] || ok "$1: pam_u2f options are safe"
+}
+
+# check_worker: step 5, /etc/pam.d/fido-worker, the service fido-auth runs
+# through pamtester. It must be exactly `auth required pam_u2f.so
+# authfile=...`: one rule (no password fallback, no includes), and a
+# central key file (without authfile=, pam_u2f reads ~/.config/Yubico/
+# u2f_keys, which the user, or anything running as them, can change).
+check_worker() {
+    file=/etc/pam.d/fido-worker
+    if [ ! -f "$ROOT$file" ]; then
+        # Verified: PAM then uses /etc/pam.d/other for pamtester.
+        problem "$file is not installed: pamtester falls back to /etc/pam.d/other"
+        return
+    fi
+    verdict=$(sed 's/#.*//' "$ROOT$file" | awk '
+        NF == 0 { next }
+        { n++; if (n == 1) { type = $1; control = $2; module = $3; for (i = 4; i <= NF; i++) if ($i ~ /^authfile=/) authfile = substr($i, 10) } }
+        END {
+            sub(/.*\//, "", module)
+            if (n != 1) print "fail must have exactly one rule (found " n + 0 ")"
+            else if (type != "auth") print "fail the rule must be an auth rule (found " type ")"
+            else if (module != "pam_u2f.so") print "fail the rule must use pam_u2f.so (found " module ")"
+            else if (control != "required" && control != "requisite") print "fail the rule must be \"required\" (found " control ")"
+            else if (authfile == "") print "fail pam_u2f has no authfile=, so it reads each user'"'"'s own ~/.config/Yubico/u2f_keys"
+            else print "ok one auth rule, pam_u2f with authfile=" authfile
+        }')
+    case $verdict in
+        ok\ *) ok "$file: ${verdict#ok }" ;;
+        *) problem "$file: ${verdict#fail }" ;;
+    esac
+    check_u2f_options "$file"
+    compare_copy "$file" "$REPO/pam/fido-worker" "$file"
+}
+
+if [ "$MODE" = lockout ]; then
+    users=$(fido_users)
+    if [ -f "$ROOT/etc/pam.d/fido" ] || [ -z "$users" ]; then
+        exit 0
+    fi
+    list=$(echo "$users" | sed 's/ /, /g')
+    {
+        echo "✗ sudo is broken: $list includes fido, but /etc/pam.d/fido is missing."
+        echo '  (PAM then refuses everyone: "unable to initialize PAM: Critical error".)'
+        echo '  make install needs sudo, so it cannot repair this. From a root shell'
+        echo '  (one you kept open, su -, or recovery mode), in this repo, either:'
+        echo '      make install SUDO=     # install /etc/pam.d/fido and the rest'
+        echo "  or remove the \"@include fido\" line from: $list"
+    } >&2
+    exit 1
+fi
+
+# check_mappings: step 7, the registered keys: the file fido-worker's
+# authfile= names (default /etc/u2f_mappings). One line per user:
+# `user:credential:credential...`, a credential being
+# `keyhandle,publickey,algorithm,flags`. Every record is listed as a table;
+# public keys are never printed, key handles are shortened.
+# "You" (marked in the table) is DOCTOR_USER, else SUDO_USER (so `sudo make
+# doctor` means you, not root), else whoever runs doctor; never root itself.
+check_mappings() {
+    file=$(sed 's/#.*//' "$ROOT/etc/pam.d/fido-worker" 2>/dev/null |
+        awk '{ for (i = 1; i <= NF; i++) if ($i ~ /^authfile=/) { print substr($i, 10); exit } }')
+    file=${file:-/etc/u2f_mappings}
+    you=${DOCTOR_USER:-${SUDO_USER:-$(id -un)}}
+    [ "$you" != root ] || you=
+    # No file, or no keys in it, just means nobody is registered yet: not a
+    # problem. The one thing flagged is that make enroll could not write it,
+    # which only root can judge (make doctor runs through sudo);
+    # DOCTOR_AS_ROOT=1 lets tests judge it as the test user.
+    as_root=0
+    [ "$(id -u)" -ne 0 ] && [ "${DOCTOR_AS_ROOT:-0}" != 1 ] || as_root=1
+    if [ ! -f "$ROOT$file" ]; then
+        dir=${file%/*}
+        if [ "$as_root" -eq 1 ] && [ ! -w "$ROOT${dir:-/}" ]; then
+            problem "$file cannot be created (${dir:-/} is not writable): make enroll cannot add keys"
+        else
+            detail "$file does not exist yet: no keys registered (make enroll creates it)"
+            out info "${BOLD}Registered keys:${RESET} none yet (make enroll adds one)"
+        fi
+        return
+    fi
+    if [ "$as_root" -eq 1 ] && [ ! -w "$ROOT$file" ]; then
+        problem "$file cannot be written: make enroll cannot add keys"
+    fi
+    # Whoever else can write it can register a key of their own, then sudo
+    # with it: that stays a problem.
+    root_only "$file" && ok "$file is root-owned and writable only by root"
+    if [ ! -r "$ROOT$file" ]; then
+        note "$file is readable by root only: key list skipped (make doctor shows it when sudo works)"
+        return
+    fi
+    # Lines out: "T table line", "W warning", "N detail".
+    report=$(awk -F: -v you="$you" -v file="$file" '
+        /^[ \t]*#/ || NF == 0 { next }
+        {
+            user = $1
+            if (!(user in lines)) order[++users] = user
+            lines[user]++
+            for (i = 2; i <= NF; i++) {
+                if ($i == "") continue
+                k = ++keys[user]; total++
+                n = split($i, f, ",")
+                handle = f[1]
+                if (length(handle) > 14)
+                    handle = substr(handle, 1, 6) "…" substr(handle, length(handle) - 3)
+                alg[user, k] = n >= 3 && f[3] != "" ? f[3] : "-"
+                flags[user, k] = n >= 4 && f[4] != "" ? f[4] : "-"
+                hnd[user, k] = handle
+                if (length(alg[user, k]) > aw) aw = length(alg[user, k])
+                if (length(flags[user, k]) > fw) fw = length(flags[user, k])
+            }
+        }
+        END {
+            if (total == 0) {
+                print "N No keys registered in " file " yet: make enroll adds one"
+                exit
+            }
+            for (u = 1; u <= users; u++) {
+                name = order[u]
+                shown[name] = name (name == you ? " (you)" : "")
+                if (length(shown[name]) > nw) nw = length(shown[name])
+            }
+            printf "T Registered keys in %s: %d user%s, %d key%s\n", file,
+                users, users == 1 ? "" : "s", total, total == 1 ? "" : "s"
+            first = "  %-" nw "s  %-6s  "
+            cred = "%-" aw "s  %-" fw "s  %s\n"
+            for (u = 1; u <= users; u++) {
+                name = order[u]; c = keys[name] + 0
+                count = c " key" (c == 1 ? " " : "s")
+                if (c == 0) printf "T " first "\n", shown[name], count
+                for (k = 1; k <= c; k++) {
+                    if (k == 1) printf "T " first, shown[name], count
+                    else printf "T %" (nw + 12) "s", ""
+                    printf cred, alg[name, k], flags[name, k], hnd[name, k]
+                }
+            }
+            for (u = 1; u <= users; u++) {
+                name = order[u]; c = keys[name] + 0
+                if (lines[name] > 1)
+                    print "W " name " has " lines[name] " lines in " file ": keep one line per user"
+                if (c == 1) print "W Only 1 key registered for " name ": register a backup key"
+                if (c == 0) print "W No key registered for " name " (an empty line in " file ")"
+            }
+            if (you != "" && !(you in lines))
+                print "N No key registered for " you " (you) yet: make enroll adds one"
+        }' "$ROOT$file")
+    while IFS= read -r line; do
+        case $line in
+            T\ Registered*) out info "$BOLD${line#T }$RESET" ;;
+            T\ *) out info "$(printf '%s\n' "${line#T }" | sed "s/ (you)/ $GREEN(you)$RESET/")" ;;
+            W\ *) warning "${line#W }" ;;
+            N\ No\ keys\ registered*)
+                detail "${line#N }"
+                out info "${BOLD}Registered keys:${RESET} none yet (make enroll adds one)" ;;
+            N\ *) detail "${line#N }" ;;
+        esac
+    done <<EOF
+$report
+EOF
+    case $report in *'T Registered'*) checks=$((checks + 1)) ;; esac
+    out info ''
+}
+
+# check_keys: the FIDO keys connected right now, and what `fido2-token -I`
+# reports about each (read-only, no touch needed). Information only: never
+# a problem. DOCTOR_FIDO2_TOKEN names the program (tests use a fake one).
+check_keys() {
+    tool=${DOCTOR_FIDO2_TOKEN:-/usr/bin/fido2-token}
+    if [ ! -x "$tool" ]; then
+        out info "${BOLD}Connected keys:${RESET} unknown (fido2-token is not installed)"
+        out info ''
+        return
+    fi
+    list=$(/usr/bin/timeout 3 "$tool" -L </dev/null 2>/dev/null | grep -E '^/dev/hidraw[0-9]+: ')
+    if [ -z "$list" ]; then
+        out info "${BOLD}Connected keys:${RESET} none (plug one in to use FIDO)"
+        out info ''
+        return
+    fi
+    out info "${BOLD}Connected keys: $(printf '%s\n' "$list" | wc -l | tr -d ' ')${RESET}"
+    # One tab-separated row per key, printed as aligned columns afterwards.
+    tab=$(printf '\t')
+    rows=
+    while IFS= read -r entry; do
+        dev=${entry%%:*}
+        vid=$(printf '%s' "$entry" | sed -n 's/.*vendor=0x\([0-9a-fA-F]*\).*/\1/p')
+        pid=$(printf '%s' "$entry" | sed -n 's/.*product=0x\([0-9a-fA-F]*\).*/\1/p')
+        name=$(printf '%s' "$entry" | sed -n 's/^[^(]*(\(.*\))$/\1/p')
+        # Similar keys differ in USB serial number (if the key exposes one;
+        # YubiKeys hide it by default) and USB port. /sys/class/hidraw/N/
+        # device is the HID device; two levels up is the USB device.
+        serial='no serial' port='port ?'
+        usb=$(cd -P "$ROOT/sys/class/hidraw/${dev##*/}/device" 2>/dev/null &&
+              cd -P ../.. 2>/dev/null && pwd -P) || usb=
+        if [ -n "$usb" ]; then
+            case ${usb##*/} in [0-9]*-[0-9]*) port="port ${usb##*/}" ;; esac
+            if [ -r "$usb/serial" ] && IFS= read -r sn < "$usb/serial" && [ -n "$sn" ]; then
+                serial="serial $sn"
+            fi
+        fi
+        if facts=$(/usr/bin/timeout 3 "$tool" -I "$dev" </dev/null 2>/dev/null); then
+            facts=$(printf '%s\n' "$facts" | awk -F': ' -v vid="$vid" '
+                function hex(s,    n, i) {
+                    s = tolower(s); sub(/^0x/, "", s); n = 0
+                    for (i = 1; i <= length(s); i++) n = n * 16 + index("0123456789abcdef", substr(s, i, 1)) - 1
+                    return n
+                }
+                $1 == "version strings" {
+                    v = $2
+                    gsub(/U2F_V2/, "U2F", v); gsub(/FIDO_2_1_PRE/, "FIDO 2.1 (pre)", v)
+                    gsub(/FIDO_2_1/, "FIDO 2.1", v); gsub(/FIDO_2_0/, "FIDO 2.0", v)
+                }
+                $1 == "fwversion" { fw = $2 }
+                $1 == "transport strings" { tr = $2 }
+                $1 == "options" {
+                    o = ", " $2 ","
+                    if (o ~ /, clientPin,/) pin = "PIN set"
+                    else if (o ~ /, noclientPin,/) pin = "no PIN"
+                }
+                END {
+                    if (v != "") line = v
+                    # 0 means the key does not report a firmware version.
+                    if (fw != "" && hex(fw) == 0) fw = ""
+                    if (fw != "") {
+                        # Yubico packs the firmware version as major.minor.build.
+                        if (tolower(vid) == "1050") { n = hex(fw); fw = int(n / 65536) "." int(n / 256) % 256 "." n % 256 }
+                        line = line (line != "" ? " · " : "") "firmware " fw
+                    }
+                    if (pin != "") line = line (line != "" ? " · " : "") pin
+                    if (tr != "") line = line (line != "" ? " · " : "") tr
+                    print (line != "" ? line : "no details reported")
+                }')
+        else
+            facts='details unavailable (make doctor reads them through sudo)'
+        fi
+        rows=$rows${name:-unnamed key}$tab$vid:$pid$tab$serial$tab$port$tab$dev$tab$facts$NL
+    done <<EOF
+$list
+EOF
+    table=$(printf '%s' "$rows" | awk -F'\t' '
+        { for (c = 1; c <= 4; c++) if (length($c) > w[c]) w[c] = length($c); row[NR] = $0 }
+        END {
+            for (r = 1; r <= NR; r++) {
+                split(row[r], f, "\t")
+                printf "  #%d  %-" w[1] "s  %-" w[2] "s  %-" w[3] "s  %-" w[4] "s  %s\n", r, f[1], f[2], f[3], f[4], f[5]
+                printf "      %s\n", f[6]
+            }
+        }')
+    while IFS= read -r line; do out info "$line"; done <<EOF
+$table
+EOF
+    out info ''
+}
+
+check_dependencies
+if [ "$MODE" = packages ]; then
+    printf '%s\n' "${missing_packages# }"
+    exit 0
+fi
+section 'Connected keys'
+check_keys
+section 'PAM wiring (docs/FLOW.md, step 2)'
+check_sudo_service sudo
+check_sudo_service sudo-i
+section '/etc/pam.d/fido (docs/FLOW.md, step 3)'
+check_fido_service
+section 'Gate: fido-prompt (docs/FLOW.md, step 4)'
+check_gate
+section 'Auth helper: fido-auth and fido-worker (docs/FLOW.md, step 5)'
+check_auth_helper
+check_worker
+section 'Registered keys (docs/FLOW.md, step 7)'
+check_mappings
+
+[ "$MODE" = verbose ] && echo
+[ "$MODE" = verbose ] || printf '%s%s' "$INFO" "$FINDINGS"
+plural() { [ "$1" -eq 1 ] && echo "$1 $2" || echo "$1 $2s"; }
+if [ "$problems" -eq 0 ]; then
+    if [ "$warnings" -eq 0 ]; then
+        printf '%s✓%s FIDO sudo setup looks good (%s)\n' "$GREEN" "$RESET" "$(plural "$checks" check)"
+    else
+        printf '%s✓%s FIDO sudo setup works (%s, %s)\n' "$GREEN" "$RESET" \
+            "$(plural "$checks" check)" "$(plural "$warnings" warning)"
+    fi
+    exit 0
+fi
+summary=$(plural "$problems" problem)
+[ "$warnings" -eq 0 ] || summary="$summary, $(plural "$warnings" warning)"
+[ "$MODE" = verbose ] || summary="$summary. Details: make doctor V=1"
+printf '%s\n' "$summary"
+exit 1

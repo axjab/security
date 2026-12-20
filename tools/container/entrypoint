@@ -1,0 +1,22 @@
+#!/bin/sh
+# Entrypoint of the `make shell` image. Runs as root: gives RUN_AS (default
+# tester) the FIDO keys make shell passed in (--device /dev/hidrawN), then
+# becomes RUN_AS. The host grants your desktop user access to the key, but
+# that grant does not reach the container; the device nodes here are the
+# container's own, so this changes nothing on the host.
+set -eu
+
+user=${RUN_AS:-tester}
+for dev in /dev/hidraw*; do
+    [ -c "$dev" ] || continue
+    if [ "$user" != root ]; then
+        # Rootless engines may not allow this: then say so, and carry on.
+        chown "$user" "$dev" 2>/dev/null && chmod 0600 "$dev" ||
+            echo "Could not give $user access to $dev: try make shell RUN_AS=root" >&2
+    fi
+done
+
+[ "$user" != root ] || exec bash
+home=$(getent passwd "$user" | cut -d: -f6)
+export HOME="${home:-/home/$user}" USER="$user" LOGNAME="$user"
+exec runuser -u "$user" -- bash

@@ -1,67 +1,82 @@
 #!/bin/sh
-# Install the reviewed FIDO PAM components only. Does not edit sudo/common-auth.
+# Install the FIDO sudo setup on this machine (Debian 13 or CachyOS).
+#
+#   curl -fsSL https://raw.githubusercontent.com/axjab/security/master/install.sh | sh
+#   sh install.sh        (from a checkout)
+#
+# A thin wrapper around `make install`, the one canonical way to install:
+# it installs what that needs to run, gets the repo if it isn't run from
+# one, and runs `make install`. It never edits PAM files and never registers
+# keys: it prints those steps for you.
+#
+# DEST: where to clone when not run from a checkout (default ~/src/security).
 set -eu
+trap 'echo' EXIT    # end with an empty line, so the next prompt stands apart
 
-if [ "${1:-}" != '--apply' ] || [ "$#" -ne 1 ]; then
-    printf 'Usage: sudo ./install.sh --apply\n' >&2
-    exit 2
+REPO_URL=${REPO_URL:-https://github.com/axjab/security.git}
+DEST=${DEST:-$HOME/src/security}
+OS_RELEASE=${OS_RELEASE:-/etc/os-release}    # tests point this elsewhere
+SUDO=${SUDO-sudo}
+
+die() { printf 'install.sh: %s\n' "$*" >&2; exit 1; }
+have() { command -v "$1" >/dev/null 2>&1; }
+
+# 1. Which system. os-release is read, not sourced (sourcing runs it).
+[ -r "$OS_RELEASE" ] || die "cannot read $OS_RELEASE"
+field() { sed -n "s/^$1=//p" "$OS_RELEASE" | tr -d '"' | sed -n 1p; }
+id=$(field ID) version=$(field VERSION_ID)
+case $id in
+    debian) [ "$version" = 13 ] || die "Debian ${version:-?} is not supported: Debian 13 and CachyOS only" ;;
+    cachyos) ;;
+    *) die "${id:-this system} is not supported: Debian 13 and CachyOS only" ;;
+esac
+
+# 2. What make install needs to run.
+case $id in
+    debian)
+        # make install installs the rest itself (Go, the FIDO packages).
+        missing=
+        have git || missing=git
+        have make || missing="${missing:+$missing }make"
+        [ -z "$missing" ] || $SUDO apt-get install $missing
+        ;;
+    cachyos)
+        # make install installs packages with apt-get, which CachyOS lacks:
+        # install everything here, so it finds nothing missing.
+        $SUDO pacman -S --needed git make go pam-u2f libfido2
+        if ! have pamtester; then
+            # pamtester is in the AUR; AUR helpers run as you, not root.
+            if have paru; then paru -S --needed pamtester
+            elif have yay; then yay -S --needed pamtester
+            else die 'pamtester is in the AUR: install it (e.g. paru -S pamtester), then run install.sh again'
+            fi
+        fi
+        ;;
+esac
+
+# 3. The repo: this checkout, or a clone in DEST.
+case $0 in */*) here=${0%/*} ;; *) here=. ;; esac
+if [ -f "$here/Makefile" ] && [ -f "$here/pam/fido-prompt" ]; then
+    repo=$(cd -- "$here" && pwd)
+elif [ -f "$DEST/Makefile" ] && [ -f "$DEST/pam/fido-prompt" ]; then
+    repo=$DEST
+    git -C "$repo" pull --ff-only
+else
+    git clone "$REPO_URL" "$DEST"
+    repo=$DEST
 fi
-if [ "$(id -u)" -ne 0 ]; then
-    printf 'Run as root, with a separate recovery root session open.\n' >&2
-    exit 1
-fi
 
-cd -- "$(dirname -- "$0")"
-for file in fido-prompt fido-auth fido fido-worker; do
-    if [ ! -f "$file" ]; then
-        printf 'Missing repository file: %s\n' "$file" >&2
-        exit 1
-    fi
-done
-for bin in /usr/bin/python3 /usr/bin/pamtester /usr/bin/fido2-token /usr/bin/lsusb /usr/bin/timeout /usr/bin/stty /usr/bin/dd /usr/bin/grep /usr/bin/sleep; do
-    if [ ! -x "$bin" ]; then
-        printf 'Missing dependency: %s\n' "$bin" >&2
-        exit 1
-    fi
-done
-[ -r /etc/u2f_mappings ] || { echo 'Missing /etc/u2f_mappings' >&2; exit 1; }
-/bin/sh -n fido-prompt
-/usr/bin/python3 -c 'import ast,sys;ast.parse(open(sys.argv[1],encoding="utf-8").read())' fido-auth
+# 4. Install.
+make -C "$repo" install
 
-# Do not install if the worker would be authenticated by anything other than U2F.
-if [ "$(grep -Ec '^[[:space:]]*auth[[:space:]]+' fido-worker)" -ne 1 ]; then
-    echo 'fido-worker must contain exactly one active auth rule.' >&2
-    exit 1
-fi
-
-backup_dir="/var/backups/security-fido/$(date +%Y%m%dT%H%M%S)-$$"
-install -d -o 0 -g 0 -m 0700 "$backup_dir"
-install -d -o 0 -g 0 -m 0755 /usr/local/libexec
-
-# Save the original files before making any changes; names match destinations.
-for entry in \
-    'fido-prompt:/usr/local/libexec/fido-prompt' \
-    'fido-auth:/usr/local/libexec/fido-auth' \
-    'fido:/etc/pam.d/fido' \
-    'fido-worker:/etc/pam.d/fido-worker'; do
-    name=${entry%%:*}
-    destination=${entry#*:}
-    if [ -e "$destination" ]; then
-        cp -a -- "$destination" "$backup_dir/$name"
-    fi
-done
-
-# Install the new worker and helpers before changing the live PAM entry point.
-install -o 0 -g 0 -m 0644 fido-worker /etc/pam.d/.fido-worker.new
-mv -f /etc/pam.d/.fido-worker.new /etc/pam.d/fido-worker
-install -o 0 -g 0 -m 0755 fido-prompt /usr/local/libexec/.fido-prompt.new
-mv -f /usr/local/libexec/.fido-prompt.new /usr/local/libexec/fido-prompt
-install -o 0 -g 0 -m 0755 fido-auth /usr/local/libexec/.fido-auth.new
-mv -f /usr/local/libexec/.fido-auth.new /usr/local/libexec/fido-auth
-install -o 0 -g 0 -m 0644 fido /etc/pam.d/.fido.new
-mv -f /etc/pam.d/.fido.new /etc/pam.d/fido
-
-printf 'Installed /usr/local/libexec/{fido-prompt,fido-auth} and /etc/pam.d/{fido,fido-worker}\n'
-printf 'Previous files backed up in %s\n' "$backup_dir"
-printf 'No changes made to sudo, common-auth, /etc/u2f_mappings or hardware.\n'
-printf 'Keep root recovery open; now run manual tests from TESTING.md.\n'
+# 5. What stays manual.
+case $id in
+    debian) line='"@include fido" before "@include common-auth"' ;;
+    cachyos) line='"auth include fido" before "auth include system-auth"' ;;
+esac
+printf '%s\n' '' \
+    'Installed. What stays manual (keep a root shell open while you do it):' \
+    "  1. In /etc/pam.d/sudo, add $line" \
+    "  2. Register your keys:  make -C $repo enroll   (once per key)" \
+    "  3. Check:               make -C $repo doctor" \
+    '  4. Try it:              sudo -k; sudo -v'

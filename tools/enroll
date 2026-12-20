@@ -1,0 +1,95 @@
+#!/bin/sh
+# Add one FIDO credential for USER to /etc/u2f_mappings. Run via `make
+# enroll`, which runs pamu2fcfg as you and pipes its one line in here.
+#
+# Usage: pamu2fcfg -u USER | enroll [--root DIR] USER
+#   --root DIR  work under DIR instead of / (for tests; no root needed).
+#
+# The file decides who gets sudo (docs/FLOW.md, step 7), so this is strict:
+# exactly one credential for exactly USER, nothing already registered, a
+# backup first, and the file replaced in one step (write .new, then mv),
+# keeping its mode (new files: 0644, root-owned). It never removes keys.
+set -eu
+# End with an empty line on every exit, so the next prompt stands apart.
+trap 'echo' EXIT
+
+ROOT=
+usage() { echo "usage: $0 [--root DIR] USER  (credential line on stdin)" >&2; exit 2; }
+refuse() { echo "Not registered: $1" >&2; exit 1; }
+[ "${1:-}" != --root ] || { [ $# -ge 2 ] || usage; ROOT=${2%/}; shift 2; }
+[ $# -eq 1 ] || usage
+user=$1
+case $user in
+    '' | [!a-z_]* | *[!a-z0-9_.-]*) refuse "\"$user\" is not a valid user name" ;;
+esac
+if [ -n "$ROOT" ] && [ ! -d "$ROOT" ]; then
+    echo "--root $ROOT: not a directory" >&2
+    exit 1
+fi
+if [ -z "$ROOT" ] && [ "$(id -u)" -ne 0 ]; then
+    echo 'Changing /etc/u2f_mappings needs root: run `make enroll` (it uses sudo).' >&2
+    exit 1
+fi
+
+# The one line pamu2fcfg -u USER prints: USER:keyhandle,publickey,alg,flags
+IFS= read -r line || [ -n "${line:-}" ] || refuse 'no credential on stdin'
+case $line in
+    "$user":*) cred=${line#"$user":} ;;
+    *) refuse "the credential is not for $user" ;;
+esac
+case $cred in
+    '' | *:*) refuse 'expected exactly one credential' ;;
+    *[!A-Za-z0-9+/=,_-]*) refuse 'unexpected characters in the credential' ;;
+    *,*) ;;
+    *) refuse 'the credential has no public key' ;;
+esac
+handle=${cred%%,*}
+
+# The file the installed fido-worker reads (as doctor does), else the default.
+file=$(sed 's/#.*//' "$ROOT/etc/pam.d/fido-worker" 2>/dev/null |
+    awk '{ for (i = 1; i <= NF; i++) if ($i ~ /^authfile=/) { print substr($i, 10); exit } }')
+file=${file:-/etc/u2f_mappings}
+target=$ROOT$file
+dir=${target%/*}
+[ -d "$dir" ] || refuse "$dir does not exist"
+
+if [ -f "$target" ] && awk -F: -v kh="$handle" '
+        /^[ \t]*#/ { next }
+        { for (i = 2; i <= NF; i++) { split($i, f, ","); if (f[1] == kh) found = 1 } }
+        END { exit !found }' "$target"; then
+    refuse "this key is already registered in $file"
+fi
+
+# Back up, write the new version next to it, then swap it in.
+mode=0644
+if [ -f "$target" ]; then
+    mode=$(stat -c %a "$target")
+    backup_dir=$ROOT/var/backups/security-fido/$(date +%Y%m%dT%H%M%S)-$$
+    mkdir -p "$ROOT/var/backups/security-fido"
+    install -d -m 0700 "$backup_dir"
+    cp -a -- "$target" "$backup_dir/${file##*/}"
+    echo "Previous file backed up in $backup_dir"
+fi
+new=$dir/.${file##*/}.new
+trap 'rm -f "$new"; echo' EXIT
+{
+    if [ -f "$target" ]; then
+        # Append to the user's first line, or add a line for them at the end.
+        awk -v user="$user" -v cred="$cred" '
+            !done && !/^[ \t]*#/ && index($0, user ":") == 1 { print $0 ":" cred; done = 1; next }
+            { print }
+            END { if (!done) print user ":" cred }' "$target"
+    else
+        printf '%s:%s\n' "$user" "$cred"
+    fi
+} > "$new"
+chmod "$mode" "$new"
+[ "$(id -u)" -ne 0 ] || chown 0:0 "$new"
+mv -f "$new" "$target"
+trap 'echo' EXIT
+
+count=$(awk -F: -v user="$user" '
+    $1 == user { for (i = 2; i <= NF; i++) if ($i != "") n++ }
+    END { print n + 0 }' "$target")
+echo "Registered. $count key$( [ "$count" -eq 1 ] && echo '' || echo s) registered for $user in $file."
+[ "$count" -gt 1 ] || echo 'Register a second key as a backup: make enroll'

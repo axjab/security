@@ -1,0 +1,6 @@
+# Claude Code: local settings and agent worktrees
+.claude/settings.local.json
+.claude/worktrees/
+
+# Go build output (make build)
+/build/

@@ -1,0 +1,71 @@
+#!/bin/sh
+# Run a slow, silent command with a spinner and the elapsed time.
+# Usage: tools/spin MESSAGE COMMAND [ARG...]
+#
+# On a terminal (stderr is a TTY and TERM is not dumb): the command runs
+# with its output held back, a spinner line is redrawn on stderr, and at the
+# end that line becomes "MESSAGE: done (Ns)" (or "failed", "interrupted"),
+# followed by what the command printed. Ctrl+C stops the command too.
+# Anywhere else (pipes, logs, tests) it just runs the command: same output,
+# same exit code, nothing added.
+#
+# Only for commands that need no input: stdin is /dev/null while animated.
+# Never wrap apt-get, sudo prompts or a key touch with it.
+set -u
+
+[ $# -ge 2 ] || { echo 'usage: tools/spin MESSAGE COMMAND [ARG...]' >&2; exit 2; }
+msg=$1
+shift
+
+if [ ! -t 2 ] || [ "${TERM:-dumb}" = dumb ]; then
+    exec "$@"
+fi
+
+case ${LC_ALL:-${LC_CTYPE:-${LANG:-}}} in
+    *[Uu][Tt][Ff]-8*|*[Uu][Tt][Ff]8*) frames='⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏' ;;
+    *) frames='| / - \' ;;
+esac
+
+log=$(/usr/bin/mktemp) || exit 1
+pid=
+start=$(/usr/bin/date +%s)
+clear_line() { printf '\r\033[K' >&2; }
+elapsed() { echo $(( $(/usr/bin/date +%s) - start )); }
+
+# Every way out clears the spinner line and removes the log. The command
+# runs in the background, where sh ignores SIGINT for it: stop it here.
+on_signal() {
+    trap '' INT TERM HUP
+    [ -n "$pid" ] && kill "$pid" 2>/dev/null && wait "$pid" 2>/dev/null
+    clear_line
+    printf '%s: interrupted\n' "$msg" >&2
+    /usr/bin/cat "$log" >&2
+    /usr/bin/rm -f "$log"
+    exit 130
+}
+trap on_signal INT TERM HUP
+trap '/usr/bin/rm -f "$log"' EXIT
+
+"$@" </dev/null >"$log" 2>&1 &
+pid=$!
+
+while kill -0 "$pid" 2>/dev/null; do
+    for f in $frames; do
+        kill -0 "$pid" 2>/dev/null || break
+        printf '\r\033[K%s %s (%ss)' "$f" "$msg" "$(elapsed)" >&2
+        /usr/bin/sleep 0.1
+    done
+done
+wait "$pid"
+code=$?
+pid=
+clear_line
+
+if [ "$code" -eq 0 ]; then
+    printf '%s: done (%ss)\n' "$msg" "$(elapsed)" >&2
+    /usr/bin/cat "$log"
+else
+    printf '%s: failed (exit %s, %ss)\n' "$msg" "$code" "$(elapsed)" >&2
+    /usr/bin/cat "$log" >&2
+fi
+exit "$code"
