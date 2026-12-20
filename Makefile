@@ -111,7 +111,7 @@ ENROLL_USER ?=
 enroll: ## Register a FIDO key for you in /etc/u2f_mappings (touch it when it blinks; uses sudo)
 	@[ -n "$(FAKE_ROOT)" ] || sh tools/doctor --check-lockout
 	@command -v $(PAMU2FCFG) >/dev/null 2>&1 || { \
-		echo "pamu2fcfg is not installed: sudo apt-get install pamu2fcfg" >&2; exit 1; }
+		echo "pamu2fcfg is not installed: run make install first (it installs it)" >&2; exit 1; }
 	@user=$(if $(ENROLL_USER),$(ENROLL_USER),$${SUDO_USER:-$$(id -un)}); \
 	echo "Registering a key for $$user on $$(hostname). Touch your key when it blinks..."; \
 	line=$$($(PAMU2FCFG) -u "$$user") || { \

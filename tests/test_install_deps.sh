@@ -25,7 +25,7 @@ check() {  # check NAME EXPECTED_TEXT ROOT [UNEXPECTED_TEXT] [MAKE_ARG]
 
 full=$tmp/full
 mkdir -p "$full/usr/bin" "$full/usr/lib/x86_64-linux-gnu/security"
-for f in pamtester fido2-token stty dd timeout sleep grep; do
+for f in pamtester fido2-token pamu2fcfg stty dd timeout sleep grep; do
     printf '#!/bin/sh\n' > "$full/usr/bin/$f"
     chmod +x "$full/usr/bin/$f"
 done
@@ -36,6 +36,11 @@ check 'nothing missing: no apt-get' 'Dependencies: all installed' "$full" \
     'apt-get'
 check 'nothing missing: files still installed' \
     'WOULD-RUN sh tools/install' "$full"
+
+rm "$full/usr/bin/pamu2fcfg"
+check 'pamu2fcfg (for make enroll) is installed too' \
+    'WOULD-RUN apt-get install pamu2fcfg' "$full"
+printf '#!/bin/sh\n' > "$full/usr/bin/pamu2fcfg"; chmod +x "$full/usr/bin/pamu2fcfg"
 
 rm "$full/usr/bin/pamtester" "$full/usr/bin/fido2-token"
 check 'installs only missing packages' \

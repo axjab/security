@@ -44,7 +44,7 @@ check_line() {
 # Empty system: everything missing, one combined package line and a fix.
 mkdir "$tmp/empty"
 check_line 'empty system: one combined package line' \
-    '✗ Missing packages: libpam-u2f libpam-modules pamtester fido2-tools coreutils grep' \
+    '✗ Missing packages: libpam-u2f libpam-modules pamtester fido2-tools pamu2fcfg coreutils grep' \
     "$tmp/empty"
 check 'empty system: fix is make install' 1 '    fix: make install (installs missing packages first)' "$tmp/empty"
 check 'verbose lists each missing program' 1 \
@@ -53,7 +53,7 @@ check 'verbose lists each missing program' 1 \
 # Complete system: everything present and correct.
 full=$tmp/full
 mkdir -p "$full/usr/bin" "$full/usr/lib/x86_64-linux-gnu/security"
-for f in pamtester fido2-token stty dd timeout sleep grep; do
+for f in pamtester fido2-token pamu2fcfg stty dd timeout sleep grep; do
     printf '#!/bin/sh\n' > "$full/usr/bin/$f"
     chmod +x "$full/usr/bin/$f"
 done

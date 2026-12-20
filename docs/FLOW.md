@@ -330,7 +330,7 @@ make enroll        # touch the key when it blinks; then again for the second key
 make doctor        # the table shows the new key
 ```
 
-1. `pamu2fcfg -u <you>` runs **as you** and prints one credential line for
+1. `pamu2fcfg -u <you>` (installed by `make install`) runs **as you** and prints one credential line for
    this host (`pam://<hostname>`, which `pam_u2f` uses by default).
 2. `sudo tools/enroll <you>` adds it to `/etc/u2f_mappings`: to your existing
    line if you have one, else as a new line. It refuses anything but exactly

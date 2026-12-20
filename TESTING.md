@@ -12,7 +12,7 @@ Preserve the backup path printed by `make install`.
       correct local username in `/etc/u2f_mappings` (`make doctor` counts
       them in its key table; `make enroll` registers one more).
 - [ ] Dependencies installed (`make doctor` shows none missing): `libpam-u2f`,
-      `fido2-tools` and `pamtester` (plus the standard core utilities). Go
+      `fido2-tools`, `pamtester` and `pamu2fcfg` (plus the standard core utilities). Go
       (`golang-go`) is needed only to build `fido-auth`; `make install`
       installs it if missing.
 - [ ] `fido2-token -L` (read-only) lists the inserted key as `/dev/hidrawN: ...`.
