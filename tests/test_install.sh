@@ -137,6 +137,16 @@ out=$(make -s -C "$REPO" uninstall SUDO= ROOT="$r" 2>&1); code=$?
 expect 'make uninstall SUDO= ROOT=... works' [ "$code" -eq 0 ]
 expect 'make uninstall removed the files' none_installed "$r"
 
+# ROOT counts only when typed on the command line: a ROOT already set in
+# the environment must not redirect a real install. Dry runs (-n) only print.
+for target in install uninstall; do
+    out=$(ROOT=/tmp/from-env make -n -s -C "$REPO" "$target" SUDO= 2>&1)
+    expect "make $target ignores ROOT from the environment" \
+        sh -c '! printf "%s\n" "$1" | grep -q -- --root' _ "$out"
+    out=$(make -n -s -C "$REPO" "$target" SUDO= ROOT=/tmp/x 2>&1)
+    expect "make $target uses ROOT from the command line" output_has '--root "/tmp/x"'
+done
+
 # 7. Without --root as non-root: refuse before touching anything. Skipped as
 # root, where it would really install into /.
 if [ "$(id -u)" -ne 0 ]; then

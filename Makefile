@@ -55,10 +55,15 @@ doctor: ## Check this machine's FIDO sudo setup (read-only; V=1 for every check)
 	@sh tools/doctor $(if $(V),-v) || true
 
 # ROOT=DIR works on a fake root instead of /, e.g. `make install SUDO= ROOT=/tmp/x`.
+# Only a ROOT typed on the command line counts: Make also turns environment
+# variables into Make variables, and a stray ROOT in your shell must not
+# silently redirect a real install.
+FAKE_ROOT := $(if $(filter command line,$(origin ROOT)),$(ROOT))
+
 .PHONY: install
 install: ## Install the FIDO PAM files (uses sudo; never edits /etc/pam.d/sudo)
-	@$(SUDO) sh tools/install $(if $(ROOT),--root "$(ROOT)")
+	@$(SUDO) sh tools/install $(if $(FAKE_ROOT),--root "$(FAKE_ROOT)")
 
 .PHONY: uninstall
-uninstall: ## Remove the FIDO PAM files (uses sudo; refuses while sudo includes fido)
-	@$(SUDO) sh tools/uninstall $(if $(ROOT),--root "$(ROOT)")
+uninstall: ## Remove the FIDO PAM files (uses sudo; refuses while anything includes fido)
+	@$(SUDO) sh tools/uninstall $(if $(FAKE_ROOT),--root "$(FAKE_ROOT)")

@@ -163,3 +163,11 @@ make install SUDO= ROOT=/tmp/x  # into a fake root, no sudo (tests do this)
   `/var/backups/security-fido/<time>-<pid>/` and print that path.
 - `ROOT` is passed as `--root DIR`, not as an environment variable, because
   sudo resets the environment.
+- Only a `ROOT` typed on the command line counts. Make turns every
+  environment variable into a Make variable too, so a `ROOT` left over in
+  your shell would otherwise redirect `make install`. `$(origin ROOT)` tells
+  where a variable came from (`command line`, `environment`, `file`, ...):
+
+  ```make
+  FAKE_ROOT := $(if $(filter command line,$(origin ROOT)),$(ROOT))
+  ```
