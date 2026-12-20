@@ -433,6 +433,35 @@ if [ "$MODE" = lockout ]; then
     exit 1
 fi
 
+# check_mappings: step 7, the registered keys: the file fido-worker's
+# authfile= names (default /etc/u2f_mappings). One line per user:
+# `user:credential:credential...`. The contents are never printed.
+# DOCTOR_USER names the user to look for (default: whoever runs doctor).
+check_mappings() {
+    file=$(sed 's/#.*//' "$ROOT/etc/pam.d/fido-worker" 2>/dev/null |
+        awk '{ for (i = 1; i <= NF; i++) if ($i ~ /^authfile=/) { print substr($i, 10); exit } }')
+    file=${file:-/etc/u2f_mappings}
+    user=${DOCTOR_USER:-$(id -un)}
+    if [ ! -f "$ROOT$file" ]; then
+        problem "$file does not exist: no keys registered, FIDO always falls back to the password"
+        return
+    fi
+    # Whoever can write it can register a key of their own, then sudo with it.
+    root_only "$file" && ok "$file is root-owned and writable only by root"
+    if [ ! -r "$ROOT$file" ]; then
+        warning "$file is not readable by $user: cannot count the registered keys"
+        return
+    fi
+    count=$(awk -F: -v user="$user" '
+        $1 == user { for (i = 2; i <= NF; i++) if ($i != "") n++ }
+        END { print n + 0 }' "$ROOT$file")
+    case $count in
+        0) problem "No key registered for $user in $file: FIDO always falls back to the password" ;;
+        1) warning "Only 1 key registered for $user: register a backup key" ;;
+        *) ok "$count keys registered for $user in $file" ;;
+    esac
+}
+
 check_dependencies
 if [ "$MODE" = packages ]; then
     printf '%s\n' "${missing_packages# }"
@@ -448,6 +477,8 @@ check_gate
 section 'Auth helper: fido-auth and fido-worker (docs/FLOW.md, step 5)'
 check_auth_helper
 check_worker
+section 'Registered keys (docs/FLOW.md, step 7)'
+check_mappings
 
 [ "$MODE" = verbose ] && echo
 plural() { [ "$1" -eq 1 ] && echo "$1 $2" || echo "$1 $2s"; }

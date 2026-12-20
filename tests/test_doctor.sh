@@ -80,6 +80,12 @@ export DOCTOR_FIDO_AUTH
 cp "$built_auth" "$full/usr/local/libexec/fido-auth"
 chmod 0755 "$full/usr/local/libexec/fido-auth"
 cp "$REPO/fido-worker" "$full/etc/pam.d/fido-worker"
+# /etc/u2f_mappings: user:credential:credential (fake, made-up values).
+DOCTOR_USER=alice
+export DOCTOR_USER
+key1='KH1,PUB1,es256,+presence' key2='KH2,PUB2,es256,+presence'
+printf 'bob:%s\nalice:%s:%s\n' "$key1" "$key1" "$key2" > "$full/etc/u2f_mappings"
+chmod 0644 "$full/etc/u2f_mappings"
 
 check 'complete system passes' 0 '✓ FIDO sudo setup looks good (' "$full"
 out=$(DOCTOR_ROOT=$full sh "$DOCTOR")
@@ -361,5 +367,39 @@ else
 fi
 cp "$REPO/fido-worker" "$worker"
 check 'repo worker options are safe' 0 '✓ /etc/pam.d/fido-worker: pam_u2f options are safe' "$full" -v
+
+# Step 7: /etc/u2f_mappings, the registered keys. Never printed.
+maps=$full/etc/u2f_mappings
+check 'two keys registered' 0 '✓ 2 keys registered for alice in /etc/u2f_mappings' "$full" -v
+out=$(DOCTOR_ROOT=$full sh "$DOCTOR" -v 2>&1)
+if printf '%s\n' "$out" | grep -qF 'PUB1'; then
+    fail 'key material is never printed' 'found PUB1 in the output'
+else
+    pass 'key material is never printed'
+fi
+check 'mappings root-only OK' 0 '✓ /etc/u2f_mappings is root-owned and writable only by root' "$full" -v
+printf 'alice:%s\n' "$key1" > "$maps"
+check 'one key: register a backup' 0 \
+    '! Only 1 key registered for alice: register a backup key' "$full"
+printf 'bob:%s\n' "$key1" > "$maps"
+check 'no key for this user fails' 1 \
+    '✗ No key registered for alice in /etc/u2f_mappings: FIDO always falls back to the password' "$full"
+printf '%s\n' '# alice:x' "  alice:$key1:$key2" > "$maps"
+check 'commented-out entry does not count' 1 \
+    '✗ No key registered for alice in /etc/u2f_mappings' "$full"
+rm "$maps"
+check 'missing mappings file fails' 1 \
+    '✗ /etc/u2f_mappings does not exist: no keys registered, FIDO always falls back to the password' "$full"
+printf 'alice:%s:%s\n' "$key1" "$key2" > "$maps"
+chmod 0666 "$maps"
+check 'writable mappings fails' 1 \
+    '✗ /etc/u2f_mappings is writable by non-root' "$full"
+chmod 0644 "$maps"
+sed 's|authfile=/etc/u2f_mappings|authfile=/etc/fido/keys|' "$REPO/fido-worker" > "$worker"
+mkdir -p "$full/etc/fido" && cp "$maps" "$full/etc/fido/keys"
+check 'the authfile named by the worker is the one checked' 1 \
+    '✓ 2 keys registered for alice in /etc/fido/keys' "$full" -v
+cp "$REPO/fido-worker" "$worker"
+rm -r "$full/etc/fido"
 
 exit $status

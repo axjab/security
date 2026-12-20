@@ -293,3 +293,33 @@ key, where it can be checked that way:
 Without `nouserok`, a user with no mapping file or no entry is refused
 (verified), so FIDO falls back to the password.
 
+## 7. `/etc/u2f_mappings`: the registered keys
+
+The file `fido-worker`'s `authfile=` names. One line per user:
+
+```
+alice:<credential>:<credential>
+```
+
+Each credential (key handle, public key, algorithm, flags) is made by
+`pamu2fcfg` with the key plugged in and touched. It holds no secrets (only
+public keys), but **who can change it decides who gets sudo**: anyone who can
+write it can register a key of their own. So it must be root-owned and not
+writable by anyone else. That is also why the worker names this central
+file instead of each user's own `~/.config/Yubico/u2f_keys` (step 5).
+
+Verified against the real `pam_u2f` (2026-12-20): a missing file, or a user
+with no line in it, is refused, so FIDO falls back to the password.
+
+Register **two keys**: with one, losing it means password only until you
+register a new one.
+
+**Checked:** `make doctor` (section "Registered keys" with `V=1`). It never
+prints the file's contents.
+
+| Check | Message |
+|---|---|
+| Exists | `✗ … does not exist: no keys registered, FIDO always falls back to the password` |
+| Root-only | `✗ … is writable by non-root` (or not owned by root) |
+| Keys for you | `✓ 2 keys registered for you`, `! Only 1 key registered …: register a backup key`, or `✗ No key registered for you …` |
+

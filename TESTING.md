@@ -8,8 +8,9 @@ Preserve the backup path printed by `make install`.
 
 ## Preconditions
 
-- [ ] Both YubiKeys are enrolled for the **current host** and mapped to the
-      correct local username in `/etc/u2f_mappings`.
+- [ ] Both keys are enrolled for the **current host** and mapped to the
+      correct local username in `/etc/u2f_mappings` (`make doctor` counts
+      them: `✓ 2 keys registered for <you>`).
 - [ ] Dependencies installed (`make doctor` shows none missing): `libpam-u2f`,
       `fido2-tools` and `pamtester` (plus the standard core utilities). Go
       (`golang-go`) is needed only to build `fido-auth`; `make install`
