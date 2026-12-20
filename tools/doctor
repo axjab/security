@@ -202,13 +202,14 @@ fido_users() {
 }
 
 # pam_verdict SERVICE: one of ok, after, nofallback, nofido, delegates, none.
+# The password step is common-auth on Debian, system-auth on Arch (CachyOS);
 pam_verdict() {
     n=0 fido=0 common=0 delegate=0
     for service in $(pam_includes "$ROOT/etc/pam.d/$1"); do
         n=$((n + 1))
         case $service in
             fido) [ "$fido" -ne 0 ] || fido=$n ;;
-            common-auth) [ "$common" -ne 0 ] || common=$n ;;
+            common-auth | system-auth) [ "$common" -ne 0 ] || common=$n ;;
             sudo) [ "$delegate" -ne 0 ] || delegate=$n ;;
         esac
     done
@@ -236,26 +237,35 @@ check_sudo_service() {
         return
     fi
     verdict=$(pam_verdict "$1")
+    target=$1
     if [ "$verdict" = delegates ] && [ "$1" != sudo ] &&
        [ -f "$ROOT/etc/pam.d/sudo" ]; then
         verdict=$(pam_verdict sudo)
+        target=sudo
         via=' (via /etc/pam.d/sudo)'
+    fi
+    # Name the lines the way this file writes them: Arch's sudo says
+    # "auth include system-auth", Debian's "@include common-auth".
+    if grep -qE '^[[:space:]]*auth[[:space:]]+include[[:space:]]+system-auth' "$ROOT/etc/pam.d/$target" 2>/dev/null; then
+        fido_line='"auth include fido"' pass_line='"auth include system-auth"'
+    else
+        fido_line='"@include fido"' pass_line='"@include common-auth"'
     fi
     case $verdict in
         ok) ok "$file uses FIDO before the password$via" ;;
         after) problem "$file asks for the password before FIDO$via" \
-            'fix: move "@include fido" above "@include common-auth"' ;;
+            "fix: move $fido_line above $pass_line" ;;
         nofallback) problem "$file has no password fallback$via" \
-            'fix: add "@include common-auth" after "@include fido"' ;;
+            'fix: add "@include common-auth" (Debian) or "auth include system-auth" (Arch) after the fido line' ;;
         nofido)
             if [ "$1" = sudo ]; then
                 problem "$file does not use FIDO" \
-                    'fix: add "@include fido" before "@include common-auth"'
+                    "fix: add $fido_line before $pass_line"
             else
                 detail "sudo -i asks for the password only (no \"@include fido\" in $file)"
             fi
             ;;
-        *) problem "$file includes neither fido nor common-auth$via" ;;
+        *) problem "$file includes neither fido nor common-auth / system-auth$via" ;;
     esac
 }
 

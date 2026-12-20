@@ -159,6 +159,25 @@ check 'no password fallback fails' 1 '✗ /etc/pam.d/sudo has no password fallba
 pam sudo 'auth   include   fido' 'auth substack common-auth'
 check 'include and substack syntax understood' 0 \
     '✓ /etc/pam.d/sudo uses FIDO before the password' "$full" -v
+
+# Arch / CachyOS: the password step is `auth include system-auth`.
+pam sudo 'auth include fido' 'auth include system-auth' 'account include system-auth'
+check 'arch: fido before system-auth is OK' 0 \
+    '✓ /etc/pam.d/sudo uses FIDO before the password' "$full" -v
+pam sudo 'auth include system-auth' 'account include system-auth'
+check 'arch: without fido fails' 1 '✗ /etc/pam.d/sudo does not use FIDO' "$full"
+check 'arch: the fix names the Arch line' 1 \
+    '    fix: add "auth include fido" before "auth include system-auth"' "$full"
+pam sudo 'auth include system-auth' 'auth include fido'
+check 'arch: fido after system-auth fails' 1 \
+    '✗ /etc/pam.d/sudo asks for the password before FIDO' "$full"
+check 'arch: its fix names the Arch lines' 1 \
+    '    fix: move "auth include fido" above "auth include system-auth"' "$full"
+pam sudo 'auth include fido'
+check 'arch-style: no password fallback still fails' 1 '✗ /etc/pam.d/sudo has no password fallback' "$full"
+check 'arch-style: no fallback fix names common-auth or system-auth' 1 \
+    'fix: add "@include common-auth" (Debian) or "auth include system-auth" (Arch) after the fido line' "$full"
+pam sudo '@include fido' '@include common-auth'
 rm "$full/etc/pam.d/sudo"
 check 'missing sudo service fails' 1 '✗ /etc/pam.d/sudo not found' "$full"
 pam sudo '@include fido' '@include common-auth'

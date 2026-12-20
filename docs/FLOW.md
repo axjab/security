@@ -62,6 +62,10 @@ PAM reads the service file named by sudo, top to bottom. Two lines matter:
 @include common-auth   # then the normal password
 ```
 
+On Arch (CachyOS) the same two lines read `auth include fido` and
+`auth include system-auth`; doctor accepts both forms and its hints use the
+one your file uses.
+
 - `fido` must come **before** `common-auth`. After it, the password is asked
   first and FIDO only runs if the password fails.
 - `common-auth` must stay. It is the password fallback; without it a FIDO
