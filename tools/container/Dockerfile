@@ -1,4 +1,4 @@
-# Disposable Debian 13 test box for this repo. Run via `make container`.
+# Disposable Debian 13 test box for this repo. Run via `make shell`.
 #
 # The user `tester` gets normal password sudo (password: tester), NOT
 # NOPASSWD: a NOPASSWD rule would skip PAM, and FIDO, entirely.

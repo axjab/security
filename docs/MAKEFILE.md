@@ -115,7 +115,7 @@ Variables can be overridden from the command line: `make test NAME=other`.
 line or the environment wins:
 
 ```make
-ENGINE ?= docker   # make container ENGINE=podman  → podman
+ENGINE ?= docker   # make shell ENGINE=podman  → podman
 ```
 
 **Trap: built-in variables.** Make predefines some names, and `?=` does not

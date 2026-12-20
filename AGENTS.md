@@ -19,7 +19,7 @@ Mistakes here can lock the owner out of `sudo`.
   the sudo commands (`make install` calls `sudo apt-get` and `sudo
   tools/install`). Dry runs with `make -n` are fine. Same for any future
   target that uses sudo.
-  Inside the `make container` shell these rules are relaxed: it is
+  Inside the `make shell` container these rules are relaxed: it is
   disposable, so sudo targets may be run there. Never on the host.
 - Never run `yubikey-touch/install.sh`, `sudo`, `ykman`,
   `pamu2fcfg`, or anything that writes to `/etc`, `/usr`, or a key. Tests must
@@ -56,7 +56,7 @@ Mistakes here can lock the owner out of `sudo`.
 | `cmd/fido-auth/`, `go.mod` | – (`make build` → `build/`) | Go port of `fido-auth`, same behaviour. Not installed yet. |
 | `TESTING.md` | – | Manual hardware checklist; update when behaviour changes. |
 | `Makefile` | – | Main interface: install, uninstall, test, everything. |
-| `tools/container/` | – | Disposable Debian 13 image behind `make container`. User `tester`, password sudo (never `NOPASSWD`: it would skip PAM). |
+| `tools/container/` | – | Disposable Debian 13 image behind `make shell`. User `tester`, password sudo (never `NOPASSWD`: it would skip PAM). |
 | `tools/install`, `tools/uninstall` | – | Behind `make install` / `make uninstall`. `--root DIR` for a fake root. Install puts `fido` last; uninstall refuses while anything includes `fido`, then removes it first. Both back up to `/var/backups/security-fido/`. |
 | `tools/doctor` | – | Read-only health check behind `make doctor`. `DOCTOR_ROOT` fakes `/` for tests. |
 | `yubikey-touch/` | `usr/` tree | Disabled by the owner; kept for possible future use. Do not delete, extend, or wire into `make`. |

@@ -40,8 +40,9 @@ ENGINE ?= docker
 IMAGE  ?= security-fido-test
 RUN_AS ?= tester
 
-.PHONY: container
-container: ## Open a throwaway Debian 13 shell (RUN_AS=root for root; password: tester)
+.PHONY: shell container
+container: shell  # old name, kept as an alias
+shell: ## Open a throwaway Debian 13 shell (RUN_AS=root for root; password: tester)
 	$(ENGINE) build -q -t $(IMAGE) tools/container
 	@# The shell's exit code is that of your last command; ignore it.
 	@# 125-127 mean the engine itself failed to start the container.
