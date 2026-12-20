@@ -1,0 +1,97 @@
+#!/bin/sh
+# Install the four FIDO PAM files. Run via `make install`.
+# Never edits /etc/pam.d/sudo, sudo-i, common-auth or /etc/u2f_mappings:
+# adding "@include fido" stays a manual step.
+#
+# Usage: install [--root DIR]
+#   --root DIR  install under DIR instead of / (for tests; no root needed).
+#               An argument, not an env var: sudo resets the environment.
+#
+# Order matters (docs/FLOW.md, step 3): if sudo includes fido and
+# /etc/pam.d/fido is missing, sudo refuses even the correct password. So the
+# helpers and fido-worker go in first, fido last, and every file is replaced
+# atomically (write .NAME.new in the same directory, then mv), so no file is
+# ever briefly missing or half-written.
+#
+# Dependencies are not checked here: that is `make doctor`'s job, and it
+# keeps this script testable on any machine.
+set -eu
+
+ROOT=
+case $# in
+    0) ;;
+    2) [ "$1" = --root ] || { echo "usage: $0 [--root DIR]" >&2; exit 2; }
+       ROOT=${2%/} ;;
+    *) echo "usage: $0 [--root DIR]" >&2; exit 2 ;;
+esac
+if [ -n "$ROOT" ] && [ ! -d "$ROOT" ]; then
+    echo "--root $ROOT: not a directory" >&2
+    exit 1
+fi
+if [ -z "$ROOT" ] && [ "$(id -u)" -ne 0 ]; then
+    echo 'Installing into / needs root: run `make install` (it uses sudo).' >&2
+    echo 'Keep a separate root shell open in case sudo breaks.' >&2
+    exit 1
+fi
+# Owner flags only as root; under --root as a user, files stay ours.
+OWNER=
+[ "$(id -u)" -ne 0 ] || OWNER='-o 0 -g 0'
+
+REPO=$(cd -- "$(dirname -- "$0")/.." && pwd)
+
+# Check the repo files before touching anything.
+for name in fido-prompt fido-auth fido fido-worker; do
+    if [ ! -f "$REPO/$name" ]; then
+        echo "Missing repository file: $name" >&2
+        exit 1
+    fi
+done
+sh -n "$REPO/fido-prompt"
+# The worker must be authenticated by pam_u2f and nothing else.
+if [ "$(grep -Ec '^[[:space:]]*auth[[:space:]]+' "$REPO/fido-worker")" -ne 1 ]; then
+    echo 'fido-worker must contain exactly one active auth rule.' >&2
+    exit 1
+fi
+
+backup_dir=
+# backup PATH: copy ROOT/PATH into the backup directory, created on first use.
+backup() {
+    [ -e "$ROOT$1" ] || return 0
+    if [ -z "$backup_dir" ]; then
+        backup_dir=$ROOT/var/backups/security-fido/$(date +%Y%m%dT%H%M%S)-$$
+        mkdir -p "$ROOT/var/backups/security-fido"
+        # shellcheck disable=SC2086
+        install -d $OWNER -m 0700 "$backup_dir"
+    fi
+    cp -a -- "$ROOT$1" "$backup_dir/${1##*/}"
+}
+
+# put NAME DIR MODE: install repo file NAME as ROOT/DIR/NAME, atomically.
+put() {
+    dest=$ROOT$2/$1
+    backup "$2/$1"
+    # shellcheck disable=SC2086
+    install $OWNER -m "$3" "$REPO/$1" "$ROOT$2/.$1.new"
+    mv -f "$ROOT$2/.$1.new" "$dest"
+    echo "Installed $2/$1"
+}
+
+for dir in /etc/pam.d /usr/local/libexec; do
+    # shellcheck disable=SC2086
+    [ -d "$ROOT$dir" ] || install -d $OWNER -m 0755 "$ROOT$dir"
+done
+
+put fido-worker /etc/pam.d 0644
+put fido-prompt /usr/local/libexec 0755
+put fido-auth /usr/local/libexec 0755
+put fido /etc/pam.d 0644    # last: the entry point sudo includes
+
+if [ -n "$backup_dir" ]; then
+    echo "Previous files backed up in $backup_dir"
+else
+    echo 'No previous files; nothing to back up.'
+fi
+echo 'Not changed: /etc/pam.d/sudo, common-auth, /etc/u2f_mappings.'
+echo 'To use FIDO, /etc/pam.d/sudo must contain "@include fido" before'
+echo '"@include common-auth". Add it by hand, with a root shell open.'
+echo 'Then check with `make doctor` and TESTING.md.'
