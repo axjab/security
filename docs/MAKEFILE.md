@@ -78,6 +78,30 @@ command and shows only its output.
 - The trailing `\` continues the command on the next line, so `grep` and
   `awk` run in the same shell.
 
+### The `test` target
+
+```make
+test: ## Run offline tests (read-only; no sudo or key needed)
+	@status=0; \
+	for t in tests/test_*.py; do \
+		echo "== $$t"; \
+		python3 "$$t" || { echo "FAIL $$t"; status=1; }; \
+	done; \
+	exit $$status
+```
+
+- The whole recipe is **one** shell command: every line but the last ends
+  in `\`, so `status` survives from line to line (see "each command line
+  runs in its own shell" above).
+- `for t in tests/test_*.py` runs every test script, in name order.
+- `python3 "$$t" || { ...; status=1; }`: if a script fails, print `FAIL`
+  and remember it, but **keep going**, so one failure does not hide the
+  next.
+- `exit $$status` makes the target itself fail (non-zero) if any script
+  failed. Make then prints `make: *** [Makefile:NN: test] Error 1` (the
+  recipe's exit code) and `make` itself exits with 2, Make's code for
+  "a target failed".
+
 ## Variables, in brief
 
 ```make
