@@ -20,6 +20,19 @@ test: ## Run offline tests (read-only; no sudo or key needed)
 	done; \
 	exit $$status
 
+# SUDO can be overridden, e.g. `make deps SUDO=echo` to only show the command.
+SUDO ?= sudo
+
+.PHONY: deps
+deps: ## Install missing Debian packages (uses sudo; asks before installing)
+	@pkgs=$$(sh tools/doctor --missing-packages) || exit 1; \
+	if [ -z "$$pkgs" ]; then \
+		echo "All dependencies installed; nothing to do."; \
+	else \
+		echo "Missing: $$pkgs"; \
+		$(SUDO) apt-get install $$pkgs; \
+	fi
+
 .PHONY: doctor
 doctor: ## Check this machine's FIDO sudo setup (read-only)
 	@sh tools/doctor

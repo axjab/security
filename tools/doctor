@@ -3,15 +3,27 @@
 # Never writes files, never calls sudo, never touches a key.
 #
 # DOCTOR_ROOT prefixes every checked path; tests point it at a fake tree.
+#
+# Usage: doctor                     full report
+#        doctor --missing-packages  only print missing Debian packages
+#                                   (one line, may be empty; used by make deps)
 
 ROOT=${DOCTOR_ROOT:-}
+QUIET=0
+case ${1:-} in
+    '') ;;
+    --missing-packages) QUIET=1 ;;
+    *) echo "usage: $0 [--missing-packages]" >&2; exit 2 ;;
+esac
 failures=0
 missing_packages=
 
-ok() { printf 'OK    %-14s %s\n' "$1" "$2"; }
+say() { [ "$QUIET" -eq 1 ] || printf "$@"; }
+
+ok() { say 'OK    %-14s %s\n' "$1" "$2"; }
 
 fail() {
-    printf 'FAIL  %-14s %s (package: %s)\n' "$1" "$2" "$3"
+    say 'FAIL  %-14s %s (package: %s)\n' "$1" "$2" "$3"
     failures=$((failures + 1))
     case " $missing_packages " in
         *" $3 "*) ;;
@@ -39,7 +51,7 @@ check_pam_module() {
     fail "$1" "PAM module not found" "$2"
 }
 
-echo '== Dependencies'
+say '== Dependencies\n'
 check_pam_module pam_u2f.so libpam-u2f
 check_pam_module pam_exec.so libpam-modules
 check_program pamtester pamtester
@@ -51,11 +63,16 @@ for tool in stty dd timeout sleep; do
 done
 check_program grep grep
 
+if [ "$QUIET" -eq 1 ]; then
+    printf '%s\n' "${missing_packages# }"
+    exit 0
+fi
+
 echo
 if [ "$failures" -eq 0 ]; then
     echo 'All checks passed.'
     exit 0
 fi
 echo "$failures check(s) failed."
-echo "To install:  sudo apt install$missing_packages"
+echo "To install:  make deps   (runs: sudo apt-get install$missing_packages)"
 exit 1

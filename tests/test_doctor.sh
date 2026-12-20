@@ -23,7 +23,7 @@ check() {  # check NAME EXPECTED_EXIT EXPECTED_TEXT ROOT
 mkdir "$tmp/empty"
 check 'empty system fails' 1 'FAIL  pamtester' "$tmp/empty"
 check 'install hint lists packages once' 1 \
-    'sudo apt install libpam-u2f libpam-modules pamtester fido2-tools usbutils python3 coreutils grep' \
+    'sudo apt-get install libpam-u2f libpam-modules pamtester fido2-tools usbutils python3 coreutils grep' \
     "$tmp/empty"
 
 # Complete system: every dependency present.
@@ -42,7 +42,7 @@ check 'module path shown without fake root' 0 \
 # One missing program is reported by name and package.
 rm "$full/usr/bin/pamtester"
 check 'missing pamtester fails' 1 'FAIL  pamtester' "$full"
-check 'only its package is suggested' 1 'sudo apt install pamtester' "$full"
+check 'only its package is suggested' 1 'sudo apt-get install pamtester)' "$full"
 
 # A non-executable file does not count as installed.
 printf '#!/bin/sh\n' > "$full/usr/bin/pamtester"

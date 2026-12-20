@@ -13,6 +13,8 @@ touch-notification service. Target: Debian 13.
 
 Mistakes here can lock the owner out of `sudo`.
 
+- Never run `make deps` (it calls `sudo apt-get`) except with `SUDO=echo`,
+  which only prints the command. Same for any future target that uses sudo.
 - Never run `install.sh --apply`, `yubikey-touch/install.sh`, `sudo`, `ykman`,
   `pamu2fcfg`, or anything that writes to `/etc`, `/usr`, or a key. Tests must
   be offline and use mocks or temporary PAM config dirs.
