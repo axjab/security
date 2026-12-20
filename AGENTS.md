@@ -39,18 +39,31 @@ Mistakes here can lock the owner out of `sudo`.
 | `fido-auth` | `/usr/local/libexec/` | Python: cancellable touch auth via `pamtester`. |
 | `install.sh` | – | Root installer with backups. |
 | `TESTING.md` | – | Manual hardware checklist; update when behaviour changes. |
-| `yubikey-touch/` | `usr/` tree | Independent component; see its README. |
-| `.pkg/packages/core-sec/` | – | Draft Debian package metadata. |
+| `Makefile` | – | Main interface: install, uninstall, test, everything. |
+| `yubikey-touch/` | `usr/` tree | Disabled by the owner; kept for possible future use. Do not delete, extend, or wire into `make`. |
+| `.pkg/packages/core-sec/` | – | Draft Debian package metadata. Deferred: leave until the end. |
+
+## Interface
+
+`make` is the single entry point for humans and agents. Every repeatable
+action (install, uninstall, test, check) gets a `make` target with a `##`
+description; do not add standalone scripts or instructions that bypass it.
+Run `make help` to see what exists. See `docs/MAKEFILE.md`.
 
 ## Conventions
 
 - PAM helpers: POSIX `sh` (no bashisms), absolute `/usr/bin/...` paths, and
   `check_dependencies` updated with any new binary. Bash is used only in
   `yubikey-touch/`.
-- `fido-auth`: Python 3 standard library only.
+- `fido-auth` is Python today and is being moved off Python. Do not add
+  Python anywhere new.
 - Keep `install.sh`'s dependency list, `DEBIAN/control`, and `TESTING.md`
   preconditions consistent with each other.
-- Small, reviewable commits; messages state what changes on an installed system.
+- Work incrementally: one change at a time, test first, then change.
+- Commit every significant step. Use Conventional Commits
+  (`feat:`, `fix:`, `test:`, `docs:`, `build:`, `chore:`, `refactor:`; optional
+  scope such as `fix(fido-prompt):`). The body states what changes on an
+  installed system, or "Repo-only change".
 
 ## Verification
 
