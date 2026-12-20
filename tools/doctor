@@ -351,7 +351,7 @@ check_fido_service() {
     done <<EOF
 $results
 EOF
-    compare_copy "$file" "$REPO/fido" "$file"
+    compare_copy "$file" "$REPO/pam/fido" "$file"
 }
 
 # root_only PATH: problem unless PATH is owned by root and not group/other
@@ -380,7 +380,7 @@ check_gate() {
         ok "Gate installed: $file"
         root_only /usr/local/libexec && root_only "$file" &&
             ok 'Gate is root-owned and writable only by root'
-        compare_copy "$file" "$REPO/fido-prompt" 'The gate'
+        compare_copy "$file" "$REPO/pam/fido-prompt" 'The gate'
     fi
     # The timeout is the argument after fido-prompt in /etc/pam.d/fido.
     [ -f "$ROOT/etc/pam.d/fido" ] || return
@@ -477,7 +477,7 @@ check_worker() {
         *) problem "$file: ${verdict#fail }" ;;
     esac
     check_u2f_options "$file"
-    compare_copy "$file" "$REPO/fido-worker" "$file"
+    compare_copy "$file" "$REPO/pam/fido-worker" "$file"
 }
 
 if [ "$MODE" = lockout ]; then

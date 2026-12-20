@@ -14,7 +14,7 @@ import sys
 import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-FIDO = ROOT / 'fido'
+FIDO = ROOT / 'pam' / 'fido'
 HELPERS = {
     'gate': '/usr/local/libexec/fido-prompt',
     'auth': '/usr/local/libexec/fido-auth',

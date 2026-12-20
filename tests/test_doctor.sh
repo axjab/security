@@ -82,9 +82,9 @@ pam() {  # pam NAME LINE...: write a PAM service file into the full fake root
 }
 pam sudo '@include fido' '@include common-auth' '@include common-account'
 REPO=$(cd -- "$(dirname -- "$0")/.." && pwd)
-cp "$REPO/fido" "$full/etc/pam.d/fido"
+cp "$REPO/pam/fido" "$full/etc/pam.d/fido"
 mkdir -p "$full/usr/local/libexec"
-cp "$REPO/fido-prompt" "$full/usr/local/libexec/fido-prompt"
+cp "$REPO/pam/fido-prompt" "$full/usr/local/libexec/fido-prompt"
 chmod 0755 "$full/usr/local/libexec/fido-prompt"
 # fido-auth is a compiled program; a stand-in ELF file is enough for doctor,
 # which compares it with the build output named by DOCTOR_FIDO_AUTH.
@@ -95,7 +95,7 @@ DOCTOR_FIDO_AUTH=$built_auth
 export DOCTOR_FIDO_AUTH
 cp "$built_auth" "$full/usr/local/libexec/fido-auth"
 chmod 0755 "$full/usr/local/libexec/fido-auth"
-cp "$REPO/fido-worker" "$full/etc/pam.d/fido-worker"
+cp "$REPO/pam/fido-worker" "$full/etc/pam.d/fido-worker"
 # /etc/u2f_mappings: user:credential:credential (fake, made-up values).
 # A credential is keyhandle,publickey,algorithm,flags.
 DOCTOR_USER=alice
@@ -238,27 +238,27 @@ bad 'non-auth rule fails' 'rule 2 is not an auth rule' \
 # pam_exec runs its program as the caller's real user (you, under sudo)
 # unless the rule says seteuid. fido-auth then refuses: FIDO silently falls
 # back to the password. The gate as you may not see the key.
-sed 's/ seteuid / /' "$REPO/fido" > "$fido"
+sed 's/ seteuid / /' "$REPO/pam/fido" > "$fido"
 check 'fido-auth rule without seteuid fails' 1 \
     '✗ /etc/pam.d/fido: rule 2 runs fido-auth without seteuid: it runs as you, refuses, and FIDO silently falls back to the password' "$full"
 check 'gate rule without seteuid warns' 1 \
     '! /etc/pam.d/fido: rule 1 runs the gate without seteuid: it runs as you and may not see the key' "$full"
-cp "$REPO/fido" "$fido"
+cp "$REPO/pam/fido" "$fido"
 
-sed 's/default=1/default=ignore/' "$REPO/fido" > "$fido"
+sed 's/default=1/default=ignore/' "$REPO/pam/fido" > "$fido"
 check 'edited fido differs from repo' 1 '✗ /etc/pam.d/fido differs from the repo' "$full"
-check 'difference shows the diff command' 1 "    see: diff $REPO/fido /etc/pam.d/fido" "$full"
+check 'difference shows the diff command' 1 "    see: diff $REPO/pam/fido /etc/pam.d/fido" "$full"
 # Whole-line comments and blank lines don't change behaviour: warn only.
-{ cat "$REPO/fido"; printf '\n# sudo --> pam.d/sudo\n#   local note\n'; } > "$fido"
+{ cat "$REPO/pam/fido"; printf '\n# sudo --> pam.d/sudo\n#   local note\n'; } > "$fido"
 check 'fido with extra comment lines only warns' 0 \
     '! /etc/pam.d/fido differs from the repo in comments only' "$full"
 check 'comment-only difference still shows the diff command' 0 \
-    "    see: diff $REPO/fido /etc/pam.d/fido" "$full"
+    "    see: diff $REPO/pam/fido /etc/pam.d/fido" "$full"
 # A trailing comment on a rule line is not ignored (conservative).
-sed 's|fido-prompt 9|fido-prompt 9 # note|' "$REPO/fido" > "$fido"
+sed 's|fido-prompt 9|fido-prompt 9 # note|' "$REPO/pam/fido" > "$fido"
 check 'trailing comment on a rule still counts as a difference' 1 \
     '✗ /etc/pam.d/fido differs from the repo' "$full"
-cp "$REPO/fido" "$fido"
+cp "$REPO/pam/fido" "$fido"
 
 # Step 4: the gate, /usr/local/libexec/fido-prompt. It runs as root on
 # every sudo. Verified against real libpam: a missing or non-executable
@@ -273,7 +273,7 @@ check 'gate timeout from fido is OK' 0 '✓ Gate timeout: 9 seconds' "$full" -v
 not_installed='✗ The gate (/usr/local/libexec/fido-prompt) is not installed: FIDO is skipped, the password still works'
 rm "$gate"
 check 'missing gate fails, password still works' 1 "$not_installed" "$full"
-cp "$REPO/fido-prompt" "$gate"
+cp "$REPO/pam/fido-prompt" "$gate"
 chmod 0644 "$gate"
 check 'non-executable gate fails' 1 "$not_installed" "$full"
 chmod 0755 "$gate"
@@ -302,22 +302,22 @@ fi
 
 printf '\ntrue\n' >> "$gate"
 check 'edited gate differs from repo' 1 '✗ The gate differs from the repo' "$full"
-cp "$REPO/fido-prompt" "$gate"
+cp "$REPO/pam/fido-prompt" "$gate"
 printf '\n# local edit\n' >> "$gate"
 check 'gate with an extra comment line only warns' 0 \
     '! The gate differs from the repo in comments only' "$full"
-cp "$REPO/fido-prompt" "$gate"
-sed '1s|.*|#!/bin/bash|' "$REPO/fido-prompt" > "$gate"
+cp "$REPO/pam/fido-prompt" "$gate"
+sed '1s|.*|#!/bin/bash|' "$REPO/pam/fido-prompt" > "$gate"
 check 'a changed #! line is a real difference' 1 '✗ The gate differs from the repo' "$full"
-cp "$REPO/fido-prompt" "$gate"
+cp "$REPO/pam/fido-prompt" "$gate"
 
-sed 's|fido-prompt 9|fido-prompt 31|' "$REPO/fido" > "$fido"
+sed 's|fido-prompt 9|fido-prompt 31|' "$REPO/pam/fido" > "$fido"
 check 'timeout above 30 fails' 1 \
     '✗ Gate timeout "31" in /etc/pam.d/fido is not 1-30: FIDO is always skipped' "$full"
-sed 's|fido-prompt 9|fido-prompt|' "$REPO/fido" > "$fido"
+sed 's|fido-prompt 9|fido-prompt|' "$REPO/pam/fido" > "$fido"
 check 'missing timeout fails' 1 \
     '✗ Gate timeout missing in /etc/pam.d/fido (want 1-30): FIDO is always skipped' "$full"
-cp "$REPO/fido" "$fido"
+cp "$REPO/pam/fido" "$fido"
 
 # Step 5: the auth helper, /usr/local/libexec/fido-auth, and the PAM service
 # it runs through pamtester, /etc/pam.d/fido-worker. Verified against real
@@ -389,7 +389,7 @@ printf '%s\n' '# a note' 'auth requisite /usr/lib/x86_64-linux-gnu/security/pam_
 # The rule is accepted (exit 1 only because the copy now differs from the repo).
 check 'requisite and a full module path are accepted' 1 \
     '✓ /etc/pam.d/fido-worker: one auth rule, pam_u2f with authfile=/etc/u2f_mappings' "$full" -v
-cp "$REPO/fido-worker" "$worker"
+cp "$REPO/pam/fido-worker" "$worker"
 
 # Step 6: pam_u2f options in the worker. (These files differ from the repo,
 # so doctor exits 1 for that too; only the option messages are checked.)
@@ -416,7 +416,7 @@ if printf '%s\n' "$out" | grep -qF '✓ /etc/pam.d/fido-worker: pam_u2f options 
 else
     fail 'harmless options pass (verbose)' 'no ✓ line'
 fi
-cp "$REPO/fido-worker" "$worker"
+cp "$REPO/pam/fido-worker" "$worker"
 check 'repo worker options are safe' 0 '✓ /etc/pam.d/fido-worker: pam_u2f options are safe' "$full" -v
 
 # Step 7: /etc/u2f_mappings, the registered keys. Every record is listed as
@@ -527,18 +527,18 @@ if [ "$(id -u)" -ne 0 ]; then
     check 'root-only file: summary still looks good' 0 '✓ FIDO sudo setup looks good (' "$full"
     chmod 0644 "$maps"
 fi
-sed 's|authfile=/etc/u2f_mappings|authfile=/etc/fido/keys|' "$REPO/fido-worker" > "$worker"
+sed 's|authfile=/etc/u2f_mappings|authfile=/etc/fido/keys|' "$REPO/pam/fido-worker" > "$worker"
 mkdir -p "$full/etc/fido" && cp "$maps" "$full/etc/fido/keys"
 check 'the authfile named by the worker is the one listed' 1 \
     'Registered keys in /etc/fido/keys: 2 users, 4 keys' "$full"
-cp "$REPO/fido-worker" "$worker"
+cp "$REPO/pam/fido-worker" "$worker"
 rm -r "$full/etc/fido"
 
 # Information, always shown in plain make doctor: connected keys (with what
 # fido2-token -I reports; no touch needed) and the registered users and keys.
 # It comes first; problems and warnings after it.
 mappings_ok
-cp "$REPO/fido-worker" "$worker"
+cp "$REPO/pam/fido-worker" "$worker"
 check 'no key connected is shown' 0 'Connected keys: none (plug one in to use FIDO)' "$full"
 keys=$tmp/fido2-token-keys
 cat > "$keys" <<'EOF'
@@ -626,6 +626,6 @@ if [ -n "$keys_at" ] && [ -n "$reg_at" ] && [ -n "$prob_at" ] &&
 else
     fail 'information first, then problems' "keys $keys_at, registered $reg_at, problem $prob_at"
 fi
-cp "$REPO/fido-prompt" "$gate"; chmod 0755 "$gate"
+cp "$REPO/pam/fido-prompt" "$gate"; chmod 0755 "$gate"
 
 exit $status

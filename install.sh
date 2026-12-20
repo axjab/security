@@ -56,9 +56,9 @@ esac
 
 # 3. The repo: this checkout, or a clone in DEST.
 case $0 in */*) here=${0%/*} ;; *) here=. ;; esac
-if [ -f "$here/Makefile" ] && [ -f "$here/fido-prompt" ]; then
+if [ -f "$here/Makefile" ] && [ -f "$here/pam/fido-prompt" ]; then
     repo=$(cd -- "$here" && pwd)
-elif [ -f "$DEST/Makefile" ] && [ -f "$DEST/fido-prompt" ]; then
+elif [ -f "$DEST/Makefile" ] && [ -f "$DEST/pam/fido-prompt" ]; then
     repo=$DEST
     git -C "$repo" pull --ff-only
 else

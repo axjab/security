@@ -61,14 +61,14 @@ fi
 
 # Check the repo files before touching anything.
 for name in fido-prompt fido fido-worker; do
-    if [ ! -f "$REPO/$name" ]; then
+    if [ ! -f "$REPO/pam/$name" ]; then
         echo "Missing repository file: $name" >&2
         exit 1
     fi
 done
-sh -n "$REPO/fido-prompt"
+sh -n "$REPO/pam/fido-prompt"
 # The worker must be authenticated by pam_u2f and nothing else.
-if [ "$(grep -Ec '^[[:space:]]*auth[[:space:]]+' "$REPO/fido-worker")" -ne 1 ]; then
+if [ "$(grep -Ec '^[[:space:]]*auth[[:space:]]+' "$REPO/pam/fido-worker")" -ne 1 ]; then
     echo 'fido-worker must contain exactly one active auth rule.' >&2
     exit 1
 fi
@@ -92,7 +92,7 @@ put() {
     dest=$ROOT$2/$1
     backup "$2/$1"
     # shellcheck disable=SC2086
-    install $OWNER -m "$3" "${4:-$REPO/$1}" "$ROOT$2/.$1.new"
+    install $OWNER -m "$3" "${4:-$REPO/pam/$1}" "$ROOT$2/.$1.new"
     mv -f "$ROOT$2/.$1.new" "$dest"
     echo "Installed $2/$1"
 }

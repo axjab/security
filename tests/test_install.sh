@@ -33,7 +33,7 @@ installed() {
     for entry in $FILES; do
         path=${entry%%:*} rest=${entry#*:}
         src=${rest%%:*} mode=${rest#*:}
-        if [ "$src" = @AUTH ]; then src=$AUTH; else src=$REPO/$src; fi
+        if [ "$src" = @AUTH ]; then src=$AUTH; else src=$REPO/pam/$src; fi
         cmp -s "$1/$path" "$src" || return 1
         [ "$(stat -c %a "$1/$path")" = "$mode" ] || return 1
     done
@@ -86,7 +86,7 @@ before=$(find "$r" | sort)
 out=$(sh "$INSTALL" --root "$r" 2>&1); code=$?
 expect 'install without --auth refuses' [ "$code" -ne 0 ]
 expect 'refusal says to use make install' output_has 'make install'
-out=$(sh "$INSTALL" --auth "$REPO/fido-prompt" --root "$r" 2>&1); code=$?
+out=$(sh "$INSTALL" --auth "$REPO/pam/fido-prompt" --root "$r" 2>&1); code=$?
 expect 'install refuses a script as fido-auth' [ "$code" -ne 0 ]
 expect 'script refusal says it is not a compiled program' output_has 'not a compiled program'
 expect 'refusals install nothing' [ "$(find "$r" | sort)" = "$before" ]
@@ -144,7 +144,7 @@ expect 'uninstall removes all 4 files' none_installed "$r"
 for entry in $FILES; do
     path=${entry%%:*} rest=${entry#*:}
     src=${rest%%:*}
-    if [ "$src" = @AUTH ]; then src=$AUTH; else src=$REPO/$src; fi
+    if [ "$src" = @AUTH ]; then src=$AUTH; else src=$REPO/pam/$src; fi
     expect "uninstall backed up ${path##*/}" \
         cmp -s "$(ls -d "$r"/var/backups/security-fido/*/"${path##*/}" | tail -n 1)" "$src"
 done

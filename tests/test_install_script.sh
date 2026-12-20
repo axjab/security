@@ -25,7 +25,7 @@ fakes() {
 #!/bin/sh
 echo "WOULD-RUN $tool \$*"
 # A clone creates a checkout, so the next step can use it.
-[ "$tool \$1" != "git clone" ] || { $(command -v mkdir) -p "\$3"; : > "\$3/Makefile"; : > "\$3/fido-prompt"; }
+[ "$tool \$1" != "git clone" ] || { $(command -v mkdir) -p "\$3"; $(command -v mkdir) -p "\$3/pam"; : > "\$3/Makefile"; : > "\$3/pam/fido-prompt"; }
 [ "$tool" != make ] || exit "\${FAKE_MAKE_EXIT:-0}"
 EOF
         chmod +x "$bin/$tool"

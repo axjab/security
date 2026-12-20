@@ -66,7 +66,7 @@ def scenario(name, ready_delay, expected, interrupt=False, timeout=9,
         worker = d / 'fido-worker'
         worker.write_text(f'auth required pam_u2f.so authfile={keys}\n')
         gate = d / 'fido-prompt'
-        gate.write_text((ROOT / 'fido-prompt').read_text()
+        gate.write_text((ROOT / 'pam' / 'fido-prompt').read_text()
                         .replace('/etc/pam.d/fido-worker', str(worker))
                         .replace('/usr/bin/fido2-token', str(fido))
                         .replace('POLL_INTERVAL=0.25', 'POLL_INTERVAL=0.02'))
@@ -143,7 +143,7 @@ def notice_ends_blank(mode, text):
     follows (sudo's prompt, the command's output) stands apart."""
     master, slave = pty.openpty()
     env = dict(os.environ, PAM_TTY=os.ttyname(slave))
-    subprocess.run((str(ROOT / 'fido-prompt'), mode), env=env, timeout=5)
+    subprocess.run((str(ROOT / 'pam' / 'fido-prompt'), mode), env=env, timeout=5)
     out = read_tty(master)
     os.close(master)
     os.close(slave)

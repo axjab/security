@@ -87,7 +87,7 @@ refuses 'an odd user name is refused' 'al ice' 'al ice:KH9,PUBKEY,es256,+presenc
 refuses 'a user name with a colon is refused' 'a:b' 'a:b:KH9,PUBKEY,es256,+presence'
 
 # 5. doctor lists the result.
-mkdir -p "$r/etc/pam.d" && cp "$REPO/fido-worker" "$r/etc/pam.d/fido-worker"
+mkdir -p "$r/etc/pam.d" && cp "$REPO/pam/fido-worker" "$r/etc/pam.d/fido-worker"
 out=$(DOCTOR_ROOT=$r DOCTOR_USER=alice DOCTOR_OWNER_UID=$(id -u) sh "$REPO/tools/doctor" 2>&1)
 expect 'doctor lists the enrolled keys' output_has 'Registered keys in /etc/u2f_mappings: 2 users, 3 keys'
 
