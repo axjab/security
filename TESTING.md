@@ -4,7 +4,7 @@
 `/etc/pam.d/sudo`, `/etc/pam.d/fido`, `common-auth`, and any `sudo-i` service.
 Confirm `sudo` imports `fido` **before** the password fallback, and that the
 fallback still works. Keep a separate, already authenticated root shell open.
-Preserve the backup path printed by `install.sh`.
+Preserve the backup path printed by `make install`.
 
 ## Preconditions
 
@@ -57,24 +57,34 @@ Preserve the backup path printed by `install.sh`.
 Run from the checked-out repository with separate root recovery session open:
 
 ```sh
-# Read-only syntax checks; no changes to system or key:
-sh -n fido-prompt install.sh
-python3 -c 'import ast;ast.parse(open("fido-auth").read())'
+# Read-only: offline tests and a check of this machine.
+make test
+make doctor
 
-# Persistent changes: copy four repo-controlled files; backup originals.
-sudo ./install.sh --apply
+# Persistent changes: install the four files (uses sudo); backs up originals.
+make install
+make doctor        # the fido, gate and auth helper sections should be ✓
 ```
 
-The installer **does not** touch YubiKey credentials, `/etc/u2f_mappings`,
+`make install` **does not** touch YubiKey credentials, `/etc/u2f_mappings`,
 `/etc/pam.d/sudo`, or `common-auth`. It changes root-owned files in
 `/usr/local/libexec` and `/etc/pam.d`, affecting new authentication attempts
-immediately. Root access is required; there is no daemon to restart.
+immediately. There is no daemon to restart. It installs `/etc/pam.d/fido`
+last, and replaces every file in one step, so `fido` is never briefly missing.
 
-To roll back, using the preserved independent root shell, restore each backed-up
-file from the private backup directory printed by the installer. Files newly
-created by the installer have no backup: remove only those new files when
-reverting. Restore `/etc/pam.d/fido` **first** to its known-good content.
-Do not edit `common-auth` or remove other existing recovery rules.
+To remove it:
+
+```sh
+# 1. With the root shell open, delete the "@include fido" line from
+#    /etc/pam.d/sudo (and sudo-i, and any other file that has it).
+# 2. Check sudo still works with the password: sudo -k; sudo -v
+make uninstall     # refuses while anything still includes fido
+```
+
+To roll back instead to the previous files, using the preserved independent
+root shell, copy them back from the backup directory printed by
+`make install`. Restore `/etc/pam.d/fido` **first**. Files that were new
+have no backup. Do not edit `common-auth` or remove other recovery rules.
 
 **Limitations:** This implementation is for touch-only keys; the isolated
 `pamtester` worker has no interactive PIN conversation. A wrong-key notice

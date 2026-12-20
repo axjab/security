@@ -20,7 +20,7 @@ Mistakes here can lock the owner out of `sudo`.
   dir>`, or `--root <temp dir>`. Dry runs with `make -n` are fine.
   Inside the `make container` shell these rules are relaxed: it is
   disposable, so sudo targets may be run there. Never on the host.
-- Never run `install.sh --apply`, `yubikey-touch/install.sh`, `sudo`, `ykman`,
+- Never run `yubikey-touch/install.sh`, `sudo`, `ykman`,
   `pamu2fcfg`, or anything that writes to `/etc`, `/usr`, or a key. Tests must
   be offline and use mocks or temporary PAM config dirs.
 - Never edit `/etc/pam.d/sudo`, `common-auth`, or `/etc/u2f_mappings`, and do
@@ -52,7 +52,6 @@ Mistakes here can lock the owner out of `sudo`.
 | `fido-worker` | `/etc/pam.d/fido-worker` | Isolated `pam_u2f` service, run by `pamtester`. |
 | `fido-prompt` | `/usr/local/libexec/` | POSIX sh: insertion gate and display-only notices. |
 | `fido-auth` | `/usr/local/libexec/` | Python: cancellable touch auth via `pamtester`. |
-| `install.sh` | – | Root installer with backups. |
 | `TESTING.md` | – | Manual hardware checklist; update when behaviour changes. |
 | `Makefile` | – | Main interface: install, uninstall, test, everything. |
 | `tools/container/` | – | Disposable Debian 13 image behind `make container`. User `tester`, password sudo (never `NOPASSWD`: it would skip PAM). |
@@ -75,7 +74,7 @@ Run `make help` to see what exists. See `docs/MAKEFILE.md`.
   `yubikey-touch/`.
 - `fido-auth` is Python today and is being moved off Python. Do not add
   Python anywhere new.
-- Keep `install.sh`'s dependency list, `DEBIAN/control`, and `TESTING.md`
+- Keep `tools/doctor`'s dependency list, `DEBIAN/control`, and `TESTING.md`
   preconditions consistent with each other.
 - Work incrementally: one change at a time, test first, then change.
 - Commit every significant step. Use Conventional Commits
@@ -88,7 +87,7 @@ Run `make help` to see what exists. See `docs/MAKEFILE.md`.
 ```sh
 make test     # all offline tests (read-only)
 make doctor   # read-only check of the machine it runs on
-sh -n fido-prompt install.sh
+sh -n fido-prompt tools/doctor tools/install tools/uninstall
 python3 -c 'import ast;ast.parse(open("fido-auth").read())'
 python3 tests/test_gate.py        # mocked USB/FIDO, real PTY
 python3 tests/test_fido_auth.py   # needs root; libpam at x86_64 Debian path
