@@ -21,6 +21,8 @@ Mistakes here can lock the owner out of `sudo`.
   target that uses sudo.
   Inside the `make shell` container these rules are relaxed: it is
   disposable, so sudo targets may be run there. Never on the host.
+- Never run `install.sh` for real: only through `tests/test_install_script.sh`,
+  with its fake PATH and `SUDO='echo ...'`.
 - Never run `yubikey-touch/install.sh`, `sudo`, `ykman`,
   `pamu2fcfg`, or anything that writes to `/etc`, `/usr`, or a key. Tests must
   be offline and use mocks or temporary PAM config dirs.
@@ -68,13 +70,16 @@ Mistakes here can lock the owner out of `sudo`.
 | `tools/spin` | – | Spinner and elapsed time for slow, silent steps (`go build`, the `make shell` image build) on a terminal; elsewhere it just runs the command. Never for anything that needs input (apt-get, sudo, a key touch). |
 | `tools/doctor` | – | Read-only health check behind `make doctor` (which runs it through sudo when it can, to read root-only files). `DOCTOR_ROOT` fakes `/` for tests. |
 | `yubikey-touch/` | `usr/` tree | Disabled by the owner; kept for possible future use. Do not delete, extend, or wire into `make`. |
-| `.pkg/packages/core-sec/` | – | Draft Debian package metadata. Deferred: leave until the end. |
+| `install.sh` | – | One-command installer for Debian 13 and CachyOS (`curl … \| sh`, or `sh install.sh` in a checkout): installs what `make install` needs, clones to `DEST` if needed, runs `make install`, prints the manual steps. Never edits PAM files or registers keys. |
 
 ## Interface
 
 `make` is the single entry point for humans and agents. Every repeatable
 action (install, uninstall, test, check) gets a `make` target with a `##`
 description; do not add standalone scripts or instructions that bypass it.
+The one exception is `install.sh`, which exists so a machine without the
+repo can get it; it ends in `make install` and adds nothing else. `make
+install` is the only canonical way to install; there is no packaging.
 Run `make help` to see what exists. See `docs/MAKEFILE.md`.
 
 ## Conventions
@@ -87,7 +92,7 @@ Run `make help` to see what exists. See `docs/MAKEFILE.md`.
 - Go: standard library only (no `require` in `go.mod`, no `go.sum`); build
   with `make build` (`CGO_ENABLED=0`, `GOTOOLCHAIN=local`). Test-only
   settings go through `-ldflags -X`, never environment variables or flags.
-- Keep `tools/doctor`'s dependency list, `DEBIAN/control`, and `TESTING.md`
+- Keep `tools/doctor`'s dependency list, `install.sh`'s package lists, and `TESTING.md`
   preconditions consistent with each other.
 - Work incrementally: one change at a time, test first, then change.
 - Commit every significant step. Use Conventional Commits
