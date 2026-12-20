@@ -21,6 +21,17 @@ test: ## Run offline tests (read-only; no sudo or key needed)
 	done; \
 	exit $$status
 
+# The Go fido-auth (cmd/fido-auth): one static binary, standard library only.
+# GOTOOLCHAIN=local: never download a Go toolchain; use the installed one.
+BUILD_DIR ?= build
+
+.PHONY: build
+build: ## Build the Go fido-auth into build/ (needs go; nothing is installed)
+	@mkdir -p "$(BUILD_DIR)"
+	@CGO_ENABLED=0 GOTOOLCHAIN=local go build -trimpath -buildvcs=false \
+		-ldflags='-s -w' -o "$(BUILD_DIR)/fido-auth" ./cmd/fido-auth
+	@echo "Built $(BUILD_DIR)/fido-auth"
+
 # SUDO can be overridden, e.g. `make deps SUDO=echo` to only show the command.
 SUDO ?= sudo
 

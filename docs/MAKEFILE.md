@@ -171,3 +171,22 @@ make install SUDO= ROOT=/tmp/x  # into a fake root, no sudo (tests do this)
   ```make
   FAKE_ROOT := $(if $(filter command line,$(origin ROOT)),$(ROOT))
   ```
+
+### The `build` target
+
+```make
+BUILD_DIR ?= build
+
+build: ## Build the Go fido-auth into build/ (needs go; nothing is installed)
+	@mkdir -p "$(BUILD_DIR)"
+	@CGO_ENABLED=0 GOTOOLCHAIN=local go build -trimpath -buildvcs=false \
+		-ldflags='-s -w' -o "$(BUILD_DIR)/fido-auth" ./cmd/fido-auth
+```
+
+- Variables set at the start of a command line (`CGO_ENABLED=0 ...`) apply
+  to that one command only.
+- `CGO_ENABLED=0`: a static binary, with no C library needed at runtime.
+- `GOTOOLCHAIN=local`: use the installed Go; never download another one.
+- `-trimpath -buildvcs=false`: no local paths or git details baked in.
+- `-ldflags='-s -w'`: strip debug symbols, for a smaller binary.
+- `make build BUILD_DIR=/tmp/x` builds somewhere else (the tests do this).

@@ -51,7 +51,8 @@ Mistakes here can lock the owner out of `sudo`.
 | `fido` | `/etc/pam.d/fido` | Included by sudo before `common-auth`. |
 | `fido-worker` | `/etc/pam.d/fido-worker` | Isolated `pam_u2f` service, run by `pamtester`. |
 | `fido-prompt` | `/usr/local/libexec/` | POSIX sh: insertion gate and display-only notices. |
-| `fido-auth` | `/usr/local/libexec/` | Python: cancellable touch auth via `pamtester`. |
+| `fido-auth` | `/usr/local/libexec/` | Python: cancellable touch auth via `pamtester`. Still the installed version. |
+| `cmd/fido-auth/`, `go.mod` | – (`make build` → `build/`) | Go port of `fido-auth`, same behaviour. Not installed yet. |
 | `TESTING.md` | – | Manual hardware checklist; update when behaviour changes. |
 | `Makefile` | – | Main interface: install, uninstall, test, everything. |
 | `tools/container/` | – | Disposable Debian 13 image behind `make container`. User `tester`, password sudo (never `NOPASSWD`: it would skip PAM). |
@@ -72,8 +73,11 @@ Run `make help` to see what exists. See `docs/MAKEFILE.md`.
 - PAM helpers: POSIX `sh` (no bashisms), absolute `/usr/bin/...` paths, and
   `check_dependencies` updated with any new binary. Bash is used only in
   `yubikey-touch/`.
-- `fido-auth` is Python today and is being moved off Python. Do not add
-  Python anywhere new.
+- `fido-auth` is Python today and is being moved to Go (`cmd/fido-auth`). Do
+  not add Python anywhere new. Python stays only for tests.
+- Go: standard library only (no `require` in `go.mod`, no `go.sum`); build
+  with `make build` (`CGO_ENABLED=0`, `GOTOOLCHAIN=local`). Test-only
+  settings go through `-ldflags -X`, never environment variables or flags.
 - Keep `tools/doctor`'s dependency list, `DEBIAN/control`, and `TESTING.md`
   preconditions consistent with each other.
 - Work incrementally: one change at a time, test first, then change.

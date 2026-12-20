@@ -213,7 +213,8 @@ in `/etc/pam.d/fido`? Inside sudo's own PAM stack, `pam_u2f` blocks while it
 waits for a touch and cannot be interrupted. As a separate process it can
 be killed on Ctrl+C or a timeout.
 
-`fido-auth` is Python today; it is being rewritten in Go.
+`fido-auth` is Python today. A Go port with the same behaviour is in
+`cmd/fido-auth` (`make build`); it is not installed yet.
 
 ### What PAM does when this step is wrong
 
