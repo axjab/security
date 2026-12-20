@@ -105,3 +105,38 @@ password:
 | `fido` | Exists. If missing while `sudo` includes it: `sudo is BROKEN`. |
 | `fido rules` | Only `auth` rules; no `sufficient` or `pam_permit` (shortcuts to success without a key); no jump past the last rule. |
 | `fido copy` | Byte-identical to the repo's `fido`. |
+
+## 4. The gate: `/usr/local/libexec/fido-prompt`
+
+Rule 1 of `/etc/pam.d/fido` runs the gate as **root**, with a timeout in
+seconds (`fido-prompt 9`). It decides whether trying FIDO makes sense:
+
+- A FIDO key is present and ready: exit 0, go on to rule 2 (`fido-auth`).
+- No key: show `KEY REQUIRED [9s]` and poll 4 times a second. The key
+  must look ready on 3 polls in a row (a freshly plugged key needs a moment).
+- Timeout: exit 1. Ctrl+C: `Key skipped`, exit 130. Either way rule 2 is
+  skipped and the password is asked.
+- The timeout must be 1-30; anything else makes the gate exit 1 at once.
+
+The gate never authenticates anything. It only decides whether to try.
+
+### What PAM does when the gate is wrong
+
+Verified against real libpam (2026-12-20): a **missing or non-executable**
+gate is skipped like a failure. FIDO is not tried, the correct password
+works, a wrong password is refused. Safe.
+
+The real risk is **who can write it**. It runs as root on every `sudo`, so
+anyone who can modify the file, or its directory, can run code as root.
+
+**Checked:** `make doctor`, section "Gate":
+
+| Line | Checks |
+|---|---|
+| `gate` | Installed and executable. |
+| `gate owner` | `/usr/local/libexec` and the gate are owned by root and not writable by group or others. |
+| `gate copy` | Byte-identical to the repo's `fido-prompt`. |
+| `gate timeout` | The number after `fido-prompt` in `/etc/pam.d/fido` is 1-30. |
+
+**Known limitation (fix #1, next):** the gate only accepts Yubico devices
+(USB vendor `1050`). Other FIDO keys are always skipped.

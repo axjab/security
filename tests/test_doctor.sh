@@ -6,6 +6,10 @@ DOCTOR=$(cd -- "$(dirname -- "$0")/.." && pwd)/tools/doctor
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 status=0
+umask 022
+# Fake-root files belong to us, not root: tell doctor which owner to expect.
+DOCTOR_OWNER_UID=$(id -u)
+export DOCTOR_OWNER_UID
 
 check() {  # check NAME EXPECTED_EXIT EXPECTED_TEXT ROOT
     out=$(DOCTOR_ROOT=$4 sh "$DOCTOR" 2>&1)
@@ -43,6 +47,9 @@ pam() {  # pam NAME LINE...: write a PAM service file into the full fake root
 pam sudo '@include fido' '@include common-auth' '@include common-account'
 REPO=$(cd -- "$(dirname -- "$0")/.." && pwd)
 cp "$REPO/fido" "$full/etc/pam.d/fido"
+mkdir -p "$full/usr/local/libexec"
+cp "$REPO/fido-prompt" "$full/usr/local/libexec/fido-prompt"
+chmod 0755 "$full/usr/local/libexec/fido-prompt"
 check 'complete system passes' 0 'All checks passed.' "$full"
 check 'repo fido file passes the rule checks' 0 'OK    fido rules     2 auth rules, jumps stay inside the file' "$full"
 check 'installed fido matches repo' 0 'OK    fido copy      matches the repo' "$full"
@@ -115,6 +122,60 @@ bad 'non-auth rule fails' 'rule 2 is not an auth rule' \
 
 sed 's/default=1/default=ignore/' "$REPO/fido" > "$fido"
 check 'edited fido differs from repo' 1 'FAIL  fido copy      differs from the repo' "$full"
+cp "$REPO/fido" "$fido"
+
+# Step 4: the gate, /usr/local/libexec/fido-prompt. It runs as root on
+# every sudo. Verified against real libpam: a missing or non-executable
+# gate is skipped, and the password still works.
+gate=$full/usr/local/libexec/fido-prompt
+libexec=$full/usr/local/libexec
+check 'installed gate is OK' 0 'OK    gate           /usr/local/libexec/fido-prompt' "$full"
+check 'gate owner and mode OK' 0 'OK    gate owner     root-owned, writable only by root' "$full"
+check 'gate matches repo' 0 'OK    gate copy      matches the repo' "$full"
+check 'gate timeout from fido is OK' 0 'OK    gate timeout   9 seconds' "$full"
+
+rm "$gate"
+check 'missing gate fails, password still works' 1 \
+    'FAIL  gate           not installed (FIDO is skipped; password still works)' "$full"
+cp "$REPO/fido-prompt" "$gate"
+chmod 0644 "$gate"
+check 'non-executable gate fails' 1 \
+    'FAIL  gate           not installed (FIDO is skipped; password still works)' "$full"
+chmod 0755 "$gate"
+
+chmod 0775 "$gate"
+check 'group-writable gate fails' 1 \
+    'FAIL  gate owner     /usr/local/libexec/fido-prompt is writable by non-root' "$full"
+chmod 0757 "$gate"
+check 'world-writable gate fails' 1 \
+    'FAIL  gate owner     /usr/local/libexec/fido-prompt is writable by non-root' "$full"
+chmod 0755 "$gate"
+chmod 0777 "$libexec"
+check 'writable libexec directory fails' 1 \
+    'FAIL  gate owner     /usr/local/libexec is writable by non-root' "$full"
+chmod 0755 "$libexec"
+out=$(DOCTOR_ROOT=$full DOCTOR_OWNER_UID=0 sh "$DOCTOR" 2>&1)
+if [ "$(id -u)" -ne 0 ] &&
+   printf '%s\n' "$out" | grep -qF 'FAIL  gate owner     /usr/local/libexec is not owned by root'; then
+    echo 'PASS gate not owned by root fails'
+elif [ "$(id -u)" -eq 0 ]; then
+    echo 'PASS gate not owned by root fails (skipped: running as root)'
+else
+    echo 'FAIL gate not owned by root fails'
+    printf '%s\n' "$out" | sed 's/^/    /'
+    status=1
+fi
+
+printf '\n# local edit\n' >> "$gate"
+check 'edited gate differs from repo' 1 'FAIL  gate copy      differs from the repo' "$full"
+cp "$REPO/fido-prompt" "$gate"
+
+sed 's|fido-prompt 9|fido-prompt 31|' "$REPO/fido" > "$fido"
+check 'timeout above 30 fails' 1 \
+    'FAIL  gate timeout   31 is not 1-30: the gate always skips FIDO' "$full"
+sed 's|fido-prompt 9|fido-prompt|' "$REPO/fido" > "$fido"
+check 'missing timeout fails' 1 \
+    'FAIL  gate timeout   (none) is not 1-30: the gate always skips FIDO' "$full"
 cp "$REPO/fido" "$fido"
 
 exit $status

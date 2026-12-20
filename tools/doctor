@@ -209,6 +209,49 @@ EOF
     fi
 }
 
+# root_only PATH: fail unless PATH is owned by root and not group/other
+# writable. Prints nothing and returns 1 on failure.
+OWNER_UID=${DOCTOR_OWNER_UID:-0}
+root_only() {
+    set -- "$1" "$(stat -c '%u %a' "$ROOT$1" 2>/dev/null)"
+    [ -n "$2" ] || { problem "$label" "$1 cannot be read"; return 1; }
+    uid=${2% *} mode=${2#* }
+    if [ "$uid" -ne "$OWNER_UID" ]; then
+        problem "$label" "$1 is not owned by root (uid $uid)"
+        return 1
+    fi
+    if [ $((0$mode & 022)) -ne 0 ]; then
+        problem "$label" "$1 is writable by non-root (mode $mode): its writer can run code as root on every sudo"
+        return 1
+    fi
+}
+
+# check_gate: step 4, /usr/local/libexec/fido-prompt.
+check_gate() {
+    file=/usr/local/libexec/fido-prompt
+    if [ ! -f "$ROOT$file" ] || [ ! -x "$ROOT$file" ]; then
+        problem gate 'not installed (FIDO is skipped; password still works)'
+    else
+        ok gate "$file"
+        label='gate owner'
+        root_only /usr/local/libexec && root_only "$file" &&
+            ok 'gate owner' 'root-owned, writable only by root'
+        if cmp -s "$ROOT$file" "$REPO/fido-prompt"; then
+            ok 'gate copy' 'matches the repo'
+        else
+            problem 'gate copy' "differs from the repo (compare: diff $REPO/fido-prompt $file)"
+        fi
+    fi
+    # The timeout is the argument after fido-prompt in /etc/pam.d/fido.
+    [ -f "$ROOT/etc/pam.d/fido" ] || return
+    timeout=$(sed 's/#.*//' "$ROOT/etc/pam.d/fido" | awk '
+        { for (i = 1; i <= NF; i++) if ($i ~ /\/fido-prompt$/) { print (i < NF ? $(i + 1) : ""); exit } }')
+    case $timeout in
+        [1-9]|[12][0-9]|30) ok 'gate timeout' "$timeout seconds" ;;
+        *) problem 'gate timeout' "${timeout:-(none)} is not 1-30: the gate always skips FIDO" ;;
+    esac
+}
+
 say '== Dependencies\n'
 check_pam_module pam_u2f.so libpam-u2f
 check_pam_module pam_exec.so libpam-modules
@@ -227,6 +270,9 @@ check_sudo_service sudo-i
 
 say '\n== /etc/pam.d/fido (docs/FLOW.md, step 3)\n'
 check_fido_service
+
+say '\n== Gate: fido-prompt (docs/FLOW.md, step 4)\n'
+check_gate
 
 if [ "$QUIET" -eq 1 ]; then
     printf '%s\n' "${missing_packages# }"
