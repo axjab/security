@@ -70,6 +70,9 @@ cp "$REPO/fido" "$full/etc/pam.d/fido"
 mkdir -p "$full/usr/local/libexec"
 cp "$REPO/fido-prompt" "$full/usr/local/libexec/fido-prompt"
 chmod 0755 "$full/usr/local/libexec/fido-prompt"
+cp "$REPO/fido-auth" "$full/usr/local/libexec/fido-auth"
+chmod 0755 "$full/usr/local/libexec/fido-auth"
+cp "$REPO/fido-worker" "$full/etc/pam.d/fido-worker"
 
 check 'complete system passes' 0 '✓ FIDO sudo setup looks good (' "$full"
 out=$(DOCTOR_ROOT=$full sh "$DOCTOR")
@@ -245,5 +248,57 @@ sed 's|fido-prompt 9|fido-prompt|' "$REPO/fido" > "$fido"
 check 'missing timeout fails' 1 \
     '✗ Gate timeout missing in /etc/pam.d/fido (want 1-30): FIDO is always skipped' "$full"
 cp "$REPO/fido" "$fido"
+
+# Step 5: the auth helper, /usr/local/libexec/fido-auth, and the PAM service
+# it runs through pamtester, /etc/pam.d/fido-worker. Verified against real
+# libpam (2026-12-20): a missing fido-auth is skipped (password still
+# works); a missing fido-worker makes PAM use /etc/pam.d/other instead.
+auth=$full/usr/local/libexec/fido-auth
+worker=$full/etc/pam.d/fido-worker
+check 'installed auth helper is OK' 0 '✓ Auth helper installed: /usr/local/libexec/fido-auth' "$full" -v
+check 'auth helper owner and mode OK' 0 '✓ Auth helper is root-owned and writable only by root' "$full" -v
+check 'auth helper matches repo' 0 '✓ The auth helper matches the repo' "$full" -v
+
+rm "$auth"
+check 'missing auth helper fails, password still works' 1 \
+    '✗ The auth helper (/usr/local/libexec/fido-auth) is not installed: FIDO is skipped, the password still works' "$full"
+cp "$REPO/fido-auth" "$auth"
+chmod 0775 "$auth"
+check 'group-writable auth helper fails' 1 \
+    '✗ /usr/local/libexec/fido-auth is writable by non-root' "$full"
+chmod 0755 "$auth"
+printf '\nraise SystemExit(0)\n' >> "$auth"
+check 'edited auth helper differs from repo' 1 '✗ The auth helper differs from the repo' "$full"
+cp "$REPO/fido-auth" "$auth"
+
+check 'repo worker passes' 0 \
+    '✓ /etc/pam.d/fido-worker: one auth rule, pam_u2f with authfile=/etc/u2f_mappings' "$full" -v
+check 'installed worker matches repo' 0 '✓ /etc/pam.d/fido-worker matches the repo' "$full" -v
+rm "$worker"
+check 'missing worker fails: PAM falls back to other' 1 \
+    '✗ /etc/pam.d/fido-worker is not installed: pamtester falls back to /etc/pam.d/other' "$full"
+
+wbad() {  # wbad NAME TEXT LINE...: a worker with these lines must fail with TEXT
+    name=$1 text=$2; shift 2
+    printf '%s\n' "$@" > "$worker"
+    check "$name" 1 "✗ /etc/pam.d/fido-worker: $text" "$full"
+}
+wbad 'worker with a second rule fails' 'must have exactly one rule (found 2)' \
+    'auth required pam_u2f.so authfile=/etc/u2f_mappings' '@include common-auth'
+wbad 'worker without rules fails' 'must have exactly one rule (found 0)' '# nothing'
+wbad 'worker using another module fails' 'the rule must use pam_u2f.so (found pam_permit.so)' \
+    'auth required pam_permit.so'
+wbad 'worker with sufficient fails' 'the rule must be "required" (found sufficient)' \
+    'auth sufficient pam_u2f.so authfile=/etc/u2f_mappings'
+wbad 'worker with a non-auth rule fails' 'the rule must be an auth rule (found account)' \
+    'account required pam_u2f.so authfile=/etc/u2f_mappings'
+wbad 'worker without authfile fails' \
+    "pam_u2f has no authfile=, so it reads each user's own ~/.config/Yubico/u2f_keys" \
+    'auth required pam_u2f.so cue'
+printf '%s\n' '# a note' 'auth requisite /usr/lib/x86_64-linux-gnu/security/pam_u2f.so authfile=/etc/u2f_mappings' > "$worker"
+# The rule is accepted (exit 1 only because the copy now differs from the repo).
+check 'requisite and a full module path are accepted' 1 \
+    '✓ /etc/pam.d/fido-worker: one auth rule, pam_u2f with authfile=/etc/u2f_mappings' "$full" -v
+cp "$REPO/fido-worker" "$worker"
 
 exit $status

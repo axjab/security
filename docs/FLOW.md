@@ -175,3 +175,75 @@ anyone who can modify the file, or its directory, can run code as root.
 for a `/dev/hidrawN:` device. Until 2026-12-20 it only accepted Yubico
 (USB vendor `1050`, checked with `lsusb`). Passing the gate proves nothing:
 `pam_u2f` (step 5) decides whether the key is a registered one.
+
+## 5. The auth helper: `/usr/local/libexec/fido-auth` and `/etc/pam.d/fido-worker`
+
+Rule 2 of `/etc/pam.d/fido` runs `fido-auth` as **root**. It is the only
+step that can say "authenticated", and it never checks the key itself: it
+runs the real check in a separate process and supervises it.
+
+What it does, in order:
+
+1. **Refuses odd input.** Exits 1 unless it runs as root, `PAM_USER` is set,
+   and `PAM_TTY` is `/dev/pts/N` or `/dev/ttyN`.
+2. **Takes over the terminal.** Opens `PAM_TTY` and switches it to raw mode,
+   so it can see Ctrl+C as a byte (sudo may ignore the Ctrl+C signal).
+3. **Starts the check.** Runs
+   `pamtester -I tty=<tty> fido-worker <user> authenticate` in its own
+   process group. `pamtester` runs a complete PAM login against the service
+   `/etc/pam.d/fido-worker`, which holds exactly one rule:
+   `auth required pam_u2f.so authfile=/etc/u2f_mappings`.
+   `pam_u2f` makes the key blink and verifies the touch against the
+   registered credentials.
+4. **Shows `TOUCH THE KEY`** (via `fido-prompt touch`), only now that it can
+   catch Ctrl+C.
+5. **Waits**, up to 30 seconds, for whichever comes first:
+   - `pamtester` exits 0: `KEY ACCEPTED`, `fido-auth` exits 0, and sudo is
+     authenticated (`success=done`).
+   - `pamtester` exits non-zero: `WRONG KEY`, exit 1, on to the password.
+   - Ctrl+C or the 30 seconds run out: kill `pamtester`'s process group,
+     `Key skipped`, exit 1, on to the password.
+6. **Restores the terminal** on every path, including errors.
+
+Why the detour through `pamtester` instead of calling `pam_u2f` directly
+in `/etc/pam.d/fido`? Inside sudo's own PAM stack, `pam_u2f` blocks while it
+waits for a touch and cannot be interrupted. As a separate process it can
+be killed on Ctrl+C or a timeout.
+
+`fido-auth` is Python today; it is being rewritten in Go.
+
+### What PAM does when this step is wrong
+
+Verified against real libpam (2026-12-20):
+
+| Situation | Result |
+|---|---|
+| `fido-auth` missing or not executable | Skipped: FIDO not tried, correct password works, wrong one refused. Safe. |
+| `/etc/pam.d/fido-worker` missing | PAM silently uses **`/etc/pam.d/other`** for `pamtester` instead. |
+
+The second is a trap. Debian's `other` is `common-auth` (the password),
+which `pamtester` cannot answer here (no input), so it fails and you get the
+password prompt: safe by luck. If `other` were permissive (`pam_permit`),
+**any plugged-in key would grant sudo**.
+
+`fido-worker` must stay exactly one rule:
+
+- **No second rule and no `@include`.** Anything else that can succeed
+  bypasses the key.
+- **`required`** (or `requisite`), never `sufficient`/`optional`.
+- **`authfile=`** pointing at a root-owned file. Without it `pam_u2f` reads
+  `~/.config/Yubico/u2f_keys`, which the user, or any program running as
+  them, can change to add a key of their own.
+
+**Checked:** `make doctor` (section "Auth helper" with `V=1`):
+
+| Check | Problem message |
+|---|---|
+| `fido-auth` installed | `✗ The auth helper (…) is not installed: FIDO is skipped, the password still works` |
+| `fido-auth` root-only | `✗ /usr/local/libexec/fido-auth is writable by non-root` (or not owned by root) |
+| `fido-auth` same as the repo | `✗ The auth helper differs from the repo` (`!` for comments only) |
+| `fido-worker` installed | `✗ /etc/pam.d/fido-worker is not installed: pamtester falls back to /etc/pam.d/other` |
+| `fido-worker` rule | `✗ /etc/pam.d/fido-worker: …`: not exactly one rule, not `auth`, not `pam_u2f.so`, not `required`, or no `authfile=` |
+| `fido-worker` same as the repo | `✗ /etc/pam.d/fido-worker differs from the repo` |
+
+`pamtester` itself is checked under Dependencies.

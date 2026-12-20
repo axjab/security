@@ -308,6 +308,51 @@ check_gate() {
     esac
 }
 
+# check_auth_helper: step 5, /usr/local/libexec/fido-auth. Like the gate,
+# it runs as root on every sudo; a missing one is skipped (verified).
+check_auth_helper() {
+    file=/usr/local/libexec/fido-auth
+    if [ ! -f "$ROOT$file" ] || [ ! -x "$ROOT$file" ]; then
+        problem "The auth helper ($file) is not installed: FIDO is skipped, the password still works"
+        return
+    fi
+    ok "Auth helper installed: $file"
+    root_only /usr/local/libexec && root_only "$file" &&
+        ok 'Auth helper is root-owned and writable only by root'
+    compare_copy "$file" "$REPO/fido-auth" 'The auth helper'
+}
+
+# check_worker: step 5, /etc/pam.d/fido-worker, the service fido-auth runs
+# through pamtester. It must be exactly `auth required pam_u2f.so
+# authfile=...`: one rule (no password fallback, no includes), and a
+# central key file (without authfile=, pam_u2f reads ~/.config/Yubico/
+# u2f_keys, which the user, or anything running as them, can change).
+check_worker() {
+    file=/etc/pam.d/fido-worker
+    if [ ! -f "$ROOT$file" ]; then
+        # Verified: PAM then uses /etc/pam.d/other for pamtester.
+        problem "$file is not installed: pamtester falls back to /etc/pam.d/other"
+        return
+    fi
+    verdict=$(sed 's/#.*//' "$ROOT$file" | awk '
+        NF == 0 { next }
+        { n++; if (n == 1) { type = $1; control = $2; module = $3; for (i = 4; i <= NF; i++) if ($i ~ /^authfile=/) authfile = substr($i, 10) } }
+        END {
+            sub(/.*\//, "", module)
+            if (n != 1) print "fail must have exactly one rule (found " n + 0 ")"
+            else if (type != "auth") print "fail the rule must be an auth rule (found " type ")"
+            else if (module != "pam_u2f.so") print "fail the rule must use pam_u2f.so (found " module ")"
+            else if (control != "required" && control != "requisite") print "fail the rule must be \"required\" (found " control ")"
+            else if (authfile == "") print "fail pam_u2f has no authfile=, so it reads each user'"'"'s own ~/.config/Yubico/u2f_keys"
+            else print "ok one auth rule, pam_u2f with authfile=" authfile
+        }')
+    case $verdict in
+        ok\ *) ok "$file: ${verdict#ok }" ;;
+        *) problem "$file: ${verdict#fail }" ;;
+    esac
+    compare_copy "$file" "$REPO/fido-worker" "$file"
+}
+
 check_dependencies
 if [ "$MODE" = packages ]; then
     printf '%s\n' "${missing_packages# }"
@@ -320,6 +365,9 @@ section '/etc/pam.d/fido (docs/FLOW.md, step 3)'
 check_fido_service
 section 'Gate: fido-prompt (docs/FLOW.md, step 4)'
 check_gate
+section 'Auth helper: fido-auth and fido-worker (docs/FLOW.md, step 5)'
+check_auth_helper
+check_worker
 
 [ "$MODE" = verbose ] && echo
 plural() { [ "$1" -eq 1 ] && echo "$1 $2" || echo "$1 $2s"; }
