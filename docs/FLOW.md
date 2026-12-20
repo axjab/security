@@ -3,6 +3,17 @@
 What happens, in order, when you type `sudo <command>`. Each section is one
 step; `make doctor` checks the steps that can be checked without root.
 
+## Reading `make doctor`
+
+`make doctor` lists only what needs attention, then one summary line:
+
+- `✗` a problem, usually with a `fix:` or `see:` line under it.
+- `!` a warning: it works, but probably not how you want.
+- `✓ FIDO sudo setup looks good (N checks)` when there is nothing to report.
+
+`make doctor V=1` shows every check, grouped by the steps below. Doctor only
+reads files; it never writes, never calls sudo, never touches a key.
+
 ## 1. sudo and sudoers
 
 1. `/usr/bin/sudo` starts. It is setuid root.
@@ -48,16 +59,16 @@ PAM reads the service file named by sudo, top to bottom. Two lines matter:
 
 These files are edited by hand by the owner; nothing in this repo edits them.
 
-**Checked:** `make doctor`, section "PAM wiring":
+**Checked:** `make doctor` (section "PAM wiring" with `V=1`):
 
-| Result | Meaning |
+| Message | Meaning |
 |---|---|
-| `OK fido before common-auth` | Correct. |
-| `FAIL fido not included` | FIDO is never asked for this service. |
-| `FAIL fido after common-auth` | Password is asked first. |
-| `FAIL common-auth not included` | No password fallback. |
-| `WARN` (sudo-i only) | `sudo -i` skips FIDO; the password still works. |
-| `OK … (via sudo)` | sudo-i includes `sudo`, so it behaves the same. |
+| `✓ /etc/pam.d/sudo uses FIDO before the password` | Correct. |
+| `✗ … does not use FIDO` | No `@include fido`: FIDO is never asked. |
+| `✗ … asks for the password before FIDO` | `fido` comes after `common-auth`. |
+| `✗ … has no password fallback` | No `common-auth`. |
+| `! sudo -i asks for the password only` | sudo-i only: FIDO skipped, password works. |
+| `✓ … (via /etc/pam.d/sudo)` | sudo-i includes `sudo`, so it behaves the same. |
 
 Doctor understands `@include NAME` and `auth include|substack NAME`, and
 ignores commented-out lines.
@@ -120,13 +131,13 @@ So:
 locks you out. That probe had nothing after the password line. Found by
 a real-libpam test of the repo's `fido` file.)
 
-**Checked:** `make doctor`, section "/etc/pam.d/fido":
+**Checked:** `make doctor` (section "/etc/pam.d/fido" with `V=1`):
 
-| Line | Checks |
+| Check | Problem message |
 |---|---|
-| `fido` | Exists. If missing while `sudo` includes it: `sudo is BROKEN`. |
-| `fido rules` | Only `auth` rules; no `sufficient` or `pam_permit` (shortcuts to success without a key); no jump past the last rule. |
-| `fido copy` | Byte-identical to the repo's `fido`. |
+| Exists | `✗ … is not installed`, or `✗ … is missing, but sudo includes it: sudo is BROKEN` |
+| Rules | `✗ /etc/pam.d/fido: rule N …`: a non-`auth` rule, `sufficient` or `pam_permit` (success without a key), or a jump past the last rule (`DANGEROUS`) |
+| Same as the repo | `✗ … differs from the repo`, with the `diff` command to see how |
 
 ## 4. The gate: `/usr/local/libexec/fido-prompt`
 
@@ -151,14 +162,14 @@ works, a wrong password is refused. Safe.
 The real risk is **who can write it**. It runs as root on every `sudo`, so
 anyone who can modify the file, or its directory, can run code as root.
 
-**Checked:** `make doctor`, section "Gate":
+**Checked:** `make doctor` (section "Gate" with `V=1`):
 
-| Line | Checks |
+| Check | Problem message |
 |---|---|
-| `gate` | Installed and executable. |
-| `gate owner` | `/usr/local/libexec` and the gate are owned by root and not writable by group or others. |
-| `gate copy` | Byte-identical to the repo's `fido-prompt`. |
-| `gate timeout` | The number after `fido-prompt` in `/etc/pam.d/fido` is 1-30. |
+| Installed and executable | `✗ The gate (…) is not installed: FIDO is skipped, the password still works` |
+| Root-only | `✗ /usr/local/libexec … is not owned by root` or `… is writable by non-root` (the gate and its directory) |
+| Same as the repo | `✗ The gate differs from the repo`, with the `diff` command |
+| Timeout 1-30 | `✗ Gate timeout … in /etc/pam.d/fido …: FIDO is always skipped` |
 
 **Known limitation (fix #1, next):** the gate only accepts Yubico devices
 (USB vendor `1050`). Other FIDO keys are always skipped.

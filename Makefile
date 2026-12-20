@@ -49,5 +49,7 @@ container: ## Open a throwaway Debian 13 shell (RUN_AS=root for root; password: 
 	code=$$?; [ $$code -lt 125 ] || exit $$code
 
 .PHONY: doctor
-doctor: ## Check this machine's FIDO sudo setup (read-only)
-	@sh tools/doctor
+doctor: ## Check this machine's FIDO sudo setup (read-only; V=1 for every check)
+	@# Problems are already listed; don't add Make's "Error 1" line.
+	@# Scripts that need the exit code run `sh tools/doctor` directly.
+	@sh tools/doctor $(if $(V),-v) || true
