@@ -6,8 +6,10 @@ step; `make doctor` checks the steps that can be checked without root.
 ## Reading `make doctor`
 
 `make doctor` always shows two blocks of information first: the **connected
-keys** (device, name, USB ID, and what `fido2-token -I` reports: FIDO
-versions, firmware, PIN, transports; no touch needed), and the **registered
+keys**, numbered, with name, USB ID, USB **serial number** (if the key
+exposes one; YubiKeys hide it by default) and USB **port**, so similar keys
+can be told apart, plus what `fido2-token -I` reports: FIDO versions,
+firmware, PIN, transports (no touch needed); and the **registered
 users and keys** (or "none yet"). Then it lists what needs attention, then
 one summary line:
 

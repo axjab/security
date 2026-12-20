@@ -538,12 +538,22 @@ case $1 in
 esac
 EOF
 chmod +x "$keys"
+# Similar keys are told apart by USB serial number (if the key has one) and
+# USB port, read from /sys: /sys/class/hidraw/hidrawN/device is the HID
+# device, two levels below the USB device, which holds `serial`.
+sys=$full/sys
+mkdir -p "$sys/devices/usb1/1-2/1-2:1.0/0003:1050:0407.0001" \
+         "$sys/devices/usb3/3-1/3-1:1.0/0003:096E:0858.0002" "$sys/class/hidraw/hidraw3" \
+         "$sys/class/hidraw/hidraw7"
+echo 23456789 > "$sys/devices/usb1/1-2/serial"
+ln -s ../../../devices/usb1/1-2/1-2:1.0/0003:1050:0407.0001 "$sys/class/hidraw/hidraw3/device"
+ln -s ../../../devices/usb3/3-1/3-1:1.0/0003:096E:0858.0002 "$sys/class/hidraw/hidraw7/device"
 out=$(DOCTOR_ROOT=$full DOCTOR_FIDO2_TOKEN=$keys sh "$DOCTOR" 2>&1)
 for line in 'Connected keys: 2' \
-    '  /dev/hidraw3  YubiKey 5 NFC (1050:0407)' \
-    '                U2F, FIDO 2.0, FIDO 2.1 (pre) · firmware 5.4.3 · PIN set · nfc, usb' \
-    '  /dev/hidraw7  FT ePass FIDO (096e:0858)' \
-    '                details unavailable (make doctor reads them through sudo)'; do
+    '  #1  YubiKey 5 NFC  1050:0407  serial 23456789  port 1-2  /dev/hidraw3' \
+    '      U2F, FIDO 2.0, FIDO 2.1 (pre) · firmware 5.4.3 · PIN set · nfc, usb' \
+    '  #2  FT ePass FIDO  096e:0858  no serial        port 3-1  /dev/hidraw7' \
+    '      details unavailable (make doctor reads them through sudo)'; do
     if printf '%s\n' "$out" | grep -qxF -- "$line"; then
         pass "connected keys: '$line'"
     else
@@ -551,6 +561,14 @@ for line in 'Connected keys: 2' \
     fi
 done
 printf '%s\n' "$out" > "$tmp/out"
+rm -r "$sys"
+# Without /sys details, the port is shown as unknown.
+out=$(DOCTOR_ROOT=$full DOCTOR_FIDO2_TOKEN=$keys sh "$DOCTOR" 2>&1)
+if printf '%s\n' "$out" | grep -qxF '  #1  YubiKey 5 NFC  1050:0407  no serial  port ?  /dev/hidraw3'; then
+    pass 'connected keys: unknown serial and port'
+else
+    fail 'connected keys: unknown serial and port' 'line not found'
+fi
 # A firmware version of 0 means the key doesn't report one: leave it out.
 fw0=$tmp/fido2-token-fw0
 cat > "$fw0" <<'EOF'
@@ -562,7 +580,7 @@ esac
 EOF
 chmod +x "$fw0"
 out=$(DOCTOR_ROOT=$full DOCTOR_FIDO2_TOKEN=$fw0 sh "$DOCTOR" 2>&1)
-if printf '%s\n' "$out" | grep -qxF '                U2F, FIDO 2.0 · no PIN'; then
+if printf '%s\n' "$out" | grep -qxF '      U2F, FIDO 2.0 · no PIN'; then
     pass 'firmware 0 is left out'
 else
     fail 'firmware 0 is left out' 'line not found'
